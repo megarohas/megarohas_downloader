@@ -40,10 +40,10 @@ yt-dlp, ffmpeg и Deno уже внутри. Ни Python, ни Homebrew став�
 
 | Платформа | Файл |
 |---|---|
-| **macOS** · Apple Silicon | `Megarohas Downloader-<версия>-arm64.dmg` |
-| **macOS** · Intel | `Megarohas Downloader-<версия>-x64.dmg` |
-| **Windows** · установщик | `Megarohas Downloader-Setup-<версия>.exe` |
-| **Windows** · без установки | `Megarohas Downloader-<версия>-portable.exe` |
+| **macOS** · Apple Silicon | `Megarohas-Downloader-<версия>-arm64.dmg` |
+| **macOS** · Intel | `Megarohas-Downloader-<версия>-x64.dmg` |
+| **Windows** · установщик | `Megarohas-Downloader-Setup-<версия>.exe` |
+| **Windows** · без установки | `Megarohas-Downloader-<версия>-portable.exe` |
 
 👉 **[Последний релиз](https://github.com/megarohas/megarohas_downloader/releases/latest)** — контрольные суммы SHA-256 в описании релиза.
 
@@ -86,8 +86,8 @@ yt-dlp, ffmpeg и Deno уже внутри. Ни Python, ни Homebrew став�
 
 ### Windows
 
-- **Установщик** — `Megarohas Downloader-Setup-<версия>.exe` (можно выбрать папку).
-- **Без установки** — `Megarohas Downloader-<версия>-portable.exe`.
+- **Установщик** — `Megarohas-Downloader-Setup-<версия>.exe` (можно выбрать папку).
+- **Без установки** — `Megarohas-Downloader-<версия>-portable.exe`.
 
 SmartScreen предупредит о неподписанном приложении: **«Подробнее» → «Выполнить в любом случае»**.
 

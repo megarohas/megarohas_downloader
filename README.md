@@ -40,10 +40,10 @@ yt-dlp, ffmpeg and Deno are bundled. Nothing to install, no Python, no Homebrew.
 
 | Platform | File |
 |---|---|
-| **macOS** · Apple Silicon | `Megarohas Downloader-<version>-arm64.dmg` |
-| **macOS** · Intel | `Megarohas Downloader-<version>-x64.dmg` |
-| **Windows** · installer | `Megarohas Downloader-Setup-<version>.exe` |
-| **Windows** · portable | `Megarohas Downloader-<version>-portable.exe` |
+| **macOS** · Apple Silicon | `Megarohas-Downloader-<version>-arm64.dmg` |
+| **macOS** · Intel | `Megarohas-Downloader-<version>-x64.dmg` |
+| **Windows** · installer | `Megarohas-Downloader-Setup-<version>.exe` |
+| **Windows** · portable | `Megarohas-Downloader-<version>-portable.exe` |
 
 👉 **[Latest release](https://github.com/megarohas/megarohas_downloader/releases/latest)** — SHA-256 checksums are in the release notes.
 
@@ -86,8 +86,8 @@ yt-dlp, ffmpeg and Deno are bundled. Nothing to install, no Python, no Homebrew.
 
 ### Windows
 
-- **Installer** — `Megarohas Downloader-Setup-<version>.exe` (install location selectable).
-- **Portable** — `Megarohas Downloader-<version>-portable.exe`, no installation.
+- **Installer** — `Megarohas-Downloader-Setup-<version>.exe` (install location selectable).
+- **Portable** — `Megarohas-Downloader-<version>-portable.exe`, no installation.
 
 SmartScreen will warn about an unsigned app: **More info → Run anyway**.
 

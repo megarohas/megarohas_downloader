@@ -205,29 +205,33 @@ async function winUpdate(target, onLine) {
 }
 
 // target: null — обновить в текущем канале; 'nightly' / 'stable' — переключить канал.
-// Пока идёт обновление, новые запуски yt-dlp ждут (waitIdle).
+// Обновления идут строго по одному; пока идёт обновление, новые запуски
+// yt-dlp ждут (waitIdle), чтобы не стартовать полузаменённый файл.
+let pendingUpdates = 0
 function update(target, onLine) {
-  const job = (async () => {
+  pendingUpdates++
+  state.updating = true
+  state.message = 'Проверяю обновления…'
+  state.error = false
+  const job = busy.then(async () => {
     await prepare(onLine)
-    state.updating = true
-    state.message = 'Проверяю обновления…'
-    state.error = false
     const before = state.version
     try {
       const channel = target ?? state.channel ?? 'stable'
       const r = isWin ? await winUpdate(target, onLine) : await macUpdate(channel, onLine)
       if (r.version) state.version = r.version
       state.channel = channelOf(state.version)
+      state.error = false
       state.message = r.changed ? `Обновлён: ${before} → ${state.version}` : 'Последняя версия'
     } catch (e) {
       state.error = true
       state.message = `Обновить не получилось: ${String(e.message).slice(0, 160)}`
       onLine?.(`[megadl] обновление yt-dlp: ${e.message}`)
     } finally {
-      state.updating = false
+      if (--pendingUpdates === 0) state.updating = false
     }
     return state
-  })()
+  })
   busy = job.catch(() => {})
   return job
 }

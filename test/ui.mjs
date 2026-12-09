@@ -52,7 +52,14 @@ try {
     log('варианты:\n  ' + (await card.locator('.ogroup').allInnerTexts()).join('\n  ').replace(/\n/g, '\n  '))
     log('выбран по умолчанию:', await card.locator('.opt.sel').innerText())
     await shot('1-found')
-    if (mode === 'options') process.exit(0)
+    if (mode === 'options') {
+      const { items } = await page.evaluate(() => window.api.call('init'))
+      const { writeFileSync } = await import('node:fs')
+      writeFileSync(join(out, 'opts.json'), JSON.stringify(items[0].opts, null, 1))
+      log('варианты сохранены:', join(out, 'opts.json'))
+      await app.close()
+      process.exit(0)
+    }
     // Явно выбираем H.264 (первый в «Для телевизора»).
     await card.locator('.ogroup').first().locator('.opt').first().click()
     await page.click('.pick-folder')
@@ -70,6 +77,147 @@ try {
     log('«Показать в папке» →', rev)
     log('ffprobe:', probe(rev.revealed))
     log('лог:\n' + (await dumpLog(id)).split('\n').filter((l) => !l.startsWith('PROG')).slice(-12).join('\n'))
+  }
+  if (mode === 'long') {
+    const [url, from = '4:00:00', to = '4:01:00'] = args
+    const card = await find(url)
+    const id = await card.getAttribute('data-id')
+    await page.click('.pick-folder')
+    // 3. Кусок с–по, вариант по умолчанию (H.264 лучший).
+    log('вариант:', (await card.locator('.opt.sel').innerText()).replace(/\n/g, ' '))
+    await card.locator('.sec-on').check()
+    await card.locator('.sec-from').fill(from)
+    await card.locator('.sec-to').fill(to)
+    await page.waitForTimeout(500)
+    const t1 = Date.now()
+    await card.locator('button.dl').last().click()
+    await waitState(card, ['downloading'], 30000)
+    await page.waitForTimeout(1500)
+    await shot('3-section-progress')
+    const st = await waitState(card, ['done', 'error'])
+    log(`кусок: ${st} за ${((Date.now() - t1) / 1000).toFixed(1)} с`)
+    if (st !== 'done') throw new Error(await card.innerText())
+    const file = (await page.evaluate((id) => window.api.call('reveal', id), id)).revealed
+    log('файл:', file)
+    log('ffprobe:\n' + probe(file))
+    log('длительности:\n' + execFileSync(join(BIN, 'ffprobe'), ['-v', 'error', '-show_entries', 'stream=codec_type,duration', '-of', 'compact', file], { encoding: 'utf8' }).trim())
+    log('лог куска:\n' + (await dumpLog(id)).split('\n').filter((l) => /^(видео|звук|\[megadl\])/.test(l)).join('\n'))
+    await shot('3-section-done')
+    // 4. Отмена посреди обычной загрузки (360p ≈ 2 ГБ).
+    await card.locator('.sec-on').uncheck()
+    await card.locator('.opt', { hasText: '360p 30 fps · H.264' }).click()
+    await page.waitForTimeout(400)
+    await card.locator('button', { hasText: 'Скачать ещё раз' }).click()
+    await waitState(card, ['downloading'], 30000)
+    const t2 = Date.now()
+    while (Date.now() - t2 < 60000) {
+      const txt = await card.locator('.progtext').first().innerText().catch(() => '')
+      if (/\d+%/.test(txt) && !/^0%/.test(txt)) break
+      await page.waitForTimeout(500)
+    }
+    await page.waitForTimeout(3000)
+    await shot('4-before-cancel')
+    log('перед отменой:', await card.locator('.progtext').last().innerText())
+    log('файлы до отмены:', readdirSync(out).filter((n) => n.includes('OVnnmofNil0')))
+    await card.locator('button.cancel').click()
+    const st2 = await waitState(card, ['ready', 'error', 'done'], 30000)
+    await page.waitForTimeout(2500)
+    await shot('4-after-cancel')
+    log('после отмены: состояние', st2, '| файлы:', readdirSync(out).filter((n) => n.includes('OVnnmofNil0')))
+    const ps = []
+    for (const name of ['yt-dlp_macos', 'ffmpeg', 'ffprobe', 'deno']) {
+      try {
+        ps.push(execFileSync('pgrep', ['-lx', name], { encoding: 'utf8' }).trim())
+      } catch {}
+    }
+    log('процессы yt-dlp/ffmpeg/deno после отмены:', ps.join('; ') || 'нет')
+  }
+  if (mode === 'share') {
+    // Как будто в Safari дважды нажали «Поделиться» → Mega Downloader и один раз повторили.
+    const share = (u) => app.evaluate(({ app }, u) => app.emit('open-url', { preventDefault() {} }, `megadl://add?url=${encodeURIComponent(u)}`), u)
+    await share('https://www.youtube.com/watch?v=jNQXAC9IVRw&list=PLabc_123&t=42s')
+    await page.waitForSelector('.toast')
+    log('тост:', await page.locator('.toast').innerText())
+    await share('https://youtu.be/OVnnmofNil0?si=xyz')
+    await share('https://www.youtube.com/watch?v=jNQXAC9IVRw')
+    await page.waitForTimeout(600)
+    const cards = page.locator('.card')
+    log('карточек:', await cards.count())
+    for (const c of await cards.all()) log(' -', (await c.locator('.row .title').innerText()), '|', await c.getAttribute('data-state'))
+    log('кнопка «весь плейлист»:', await page.locator('button', { hasText: 'Добавить весь плейлист' }).count())
+    await shot('share')
+    const st = await page.evaluate(() => window.api.call('init'))
+    log('в очереди:', st.items.map((i) => `${i.url} (${i.source}, list=${i.listUrl})`))
+  }
+  if (mode === 'update') {
+    // Запуск с проверкой обновлений (MEGADL_TEST_UPDATE=1 → UPD=1), потом nightly и обратно.
+    const ver = async () => `${await page.locator('.ver').innerText()}`.replace(/\s+/g, ' ')
+    const waitIdle = async (ms = 300000) => {
+      const t = Date.now()
+      while (Date.now() - t < ms) {
+        const v = await ver()
+        if (!/проверяю/i.test(v) && !/…/.test(v.split('·')[0])) return v
+        await page.waitForTimeout(500)
+      }
+      throw new Error('обновление не закончилось')
+    }
+    log('после запуска:', await waitIdle())
+    await page.locator('.chk-inline', { hasText: 'nightly' }).locator('input').check()
+    await page.waitForTimeout(500)
+    log('nightly:', await waitIdle())
+    await shot('nightly')
+    await page.locator('.chk-inline', { hasText: 'nightly' }).locator('input').uncheck()
+    await page.waitForTimeout(500)
+    log('обратно stable:', await waitIdle())
+    await page.click('button:has-text("Обновить")')
+    await page.waitForTimeout(500)
+    log('«Обновить»:', await waitIdle())
+    log('папки:', readdirSync(join(userData, 'bin')))
+    log('лог:\n' + (await dumpLog(null)).split('\n').slice(-16).join('\n'))
+  }
+  if (mode === 'playlist') {
+    const url = args[0]
+    await page.click('.pick-folder')
+    await page.fill('#url', url)
+    await page.press('#url', 'Enter')
+    await page.waitForSelector('.group', { timeout: 120000 })
+    log('плейлист:', (await page.locator('.group').innerText()).replace(/\n/g, ' | '))
+    const cards = page.locator('.card')
+    const n = await cards.count()
+    log(' первые:', (await cards.locator('.row .title').allInnerTexts()).slice(0, 3).join(' / '))
+    await shot('1-playlist')
+    // «Для всех» — только звук m4a; первому видео вручную выбираем 144p H.264.
+    await page.locator('.group select').selectOption('audio-m4a')
+    await page.waitForTimeout(400)
+    const first = cards.first()
+    await first.locator('.row').click()
+    await first.locator('.opt').first().waitFor({ timeout: 120000 })
+    await first.locator('.opt', { hasText: '144p' }).filter({ hasText: 'H.264' }).click()
+    await page.waitForTimeout(400)
+    for (const c of (await cards.all()).slice(0, 3)) log(' выбор:', await c.locator('.row .title').innerText(), '→', await c.locator('.chosen').innerText())
+    await shot('2-choices')
+    if (n > 3) {
+      // Лишние убираем из списка (заодно проверка «Убрать»), чтобы не долбить YouTube.
+      const ids = await cards.evaluateAll((els) => els.slice(3).map((e) => e.dataset.id))
+      for (const id of ids) await page.evaluate((id) => window.api.call('remove', id), id)
+      await page.waitForTimeout(500)
+      log('оставил 3 из', n, '→ в шапке:', (await page.locator('.group .gmeta').innerText()))
+    }
+    await page.locator('.group button', { hasText: 'Скачать все' }).click()
+    const t = Date.now()
+    while (Date.now() - t < 600000) {
+      const states = await cards.evaluateAll((els) => els.map((e) => e.dataset.state))
+      if (states.every((s) => s === 'done' || s === 'error')) break
+      await page.waitForTimeout(1000)
+    }
+    await shot('3-done')
+    for (const c of await cards.all()) {
+      const id = await c.getAttribute('data-id')
+      const st = await c.getAttribute('data-state')
+      const f = st === 'done' ? (await page.evaluate((id) => window.api.call('reveal', id), id)).revealed : null
+      log(' итог:', st, f ? `${f.split('/').pop()} :: ${probe(f).replace(/\n/g, ' ; ')}` : (await c.innerText()).replace(/\n/g, ' | '))
+      if (st === 'error') log('   лог:\n' + (await dumpLog(id)).split('\n').filter((l) => /ERROR|WARNING|megadl/.test(l)).join('\n'))
+    }
   }
 } finally {
   await app.close()

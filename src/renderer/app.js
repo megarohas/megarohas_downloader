@@ -254,9 +254,9 @@ function Card({ it, open, onToggle, onLog }) {
       <div class="meta">
         <div class="title">${it.title ?? it.url}</div>
         ${sub && html`<div class="sub">${sub}</div>`}
-        <div class="chosen">${chosen ? fullLabel(chosen) : it.state === 'new' ? `${it.ruleLabel ?? ''} — варианты появятся, когда откроете` : ''}</div>
+        <div class="chosen">${chosen ? fullLabel(chosen) : it.state === 'new' ? `${it.ruleLabel ?? ''} · ${it.group ? 'варианты — когда откроете' : 'варианты ещё не получены'}` : ''}</div>
       </div>
-      <div class="status" onClick=${(e) => e.stopPropagation()}><${Status} it=${it} onLog=${onLog} /></div>
+      <div class="status" onClick=${(e) => e.stopPropagation()}>${(!open || ['loading', 'done', 'error'].includes(it.state)) && html`<${Status} it=${it} onLog=${onLog} />`}</div>
     </div>
     ${open && html`<${Details} it=${it} onLog=${onLog} />`}
   </div>`
@@ -298,18 +298,11 @@ function Details({ it, onLog }) {
   const busy = it.state === 'downloading' || it.state === 'queued'
   const chosen = it.opts?.find((o) => o.key === it.chosen)
   return html`<div class="body">
-    <div class="head">
-      ${it.thumbnail && html`<img class="thumb big" src=${it.thumbnail} alt="" />`}
-      <div class="meta">
-        <div class="title">${it.title ?? it.url}</div>
-        <div class="sub">${[it.channel, fmtDur(it.duration)].filter(Boolean).join(' · ')}</div>
-        <div class="infoline" style=${{ marginTop: '6px' }}>
-          <button class="btn small ghost" onClick=${() => api.call('openExternal', it.webpage ?? it.url)}>Открыть страницу</button>
-          ${it.opts && !busy && html`<button class="btn small ghost" onClick=${() => api.call('refresh', it.id)}>Обновить сведения</button>`}
-          <button class="btn small ghost" onClick=${() => onLog(it.id)}>Лог</button>
-          <button class="btn small ghost danger" onClick=${() => api.call('remove', it.id)}>Убрать</button>
-        </div>
-      </div>
+    <div class="infoline links">
+      <button class="btn small ghost" onClick=${() => api.call('openExternal', it.webpage ?? it.url)}>Открыть страницу</button>
+      ${it.opts && !busy && html`<button class="btn small ghost" onClick=${() => api.call('refresh', it.id)}>Обновить сведения</button>`}
+      <button class="btn small ghost" onClick=${() => onLog(it.id)}>Лог</button>
+      <button class="btn small ghost danger" onClick=${() => api.call('remove', it.id)}>Убрать из списка</button>
     </div>
 
     ${it.listUrl && !it.group && html`<div class="infoline">Это видео из плейлиста.

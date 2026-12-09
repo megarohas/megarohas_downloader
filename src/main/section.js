@@ -190,7 +190,7 @@ async function firstVideoDts(file, ctx) {
 async function alignStart(src, dst, ctx) {
   if ((await streamStart(src, 'v:0', ctx)) - (await streamStart(src, 'a:0', ctx)) < 0.1) return false
   const x = Math.max(0, await firstVideoDts(src, ctx))
-  const r = await tool(bins.FFMPEG, ['-y', '-hide_banner', '-loglevel', 'error', '-copyts', '-i', src, '-ss', x.toFixed(6), '-i', src, '-map', '0:v:0', '-map', '1:a:0', '-c', 'copy', '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', '-f', 'mp4', dst], ctx)
+  const r = await tool(bins.FFMPEG, ['-y', '-hide_banner', '-loglevel', 'error', '-copyts', '-i', src, '-ss', x.toFixed(6), '-i', src, '-map', '0:v:0', '-map', '1:a:0', '-c', 'copy', '-shortest', '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', '-f', 'mp4', dst], ctx)
   if (r.code !== 0) throw new Error('ffmpeg не смог выровнять звук')
   return true
 }
@@ -263,7 +263,9 @@ function downloadSection({ info, opt, folder, from, to, onProgress, onLine }) {
       for (const f of files) args.push('-i', f)
       if (audioOnly) args.push('-map', '0:a:0')
       else args.push('-map', '0:v:0', '-map', '1:a:0')
-      args.push('-c', 'copy', '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', mux)
+      // -shortest: звук берётся сегментами по ~10 с и заходит за конец видео —
+      // без него в конце куска висит стоп-кадр.
+      args.push('-c', 'copy', ...(audioOnly ? [] : ['-shortest']), '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', mux)
       const r = await tool(bins.FFMPEG, args, ctx)
       if (r.code !== 0) throw new Error('ffmpeg не смог склеить файл')
       const part = path.join(tmp, `part.${ext}`)

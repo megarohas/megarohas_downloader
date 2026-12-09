@@ -10,6 +10,8 @@ const codecOf = (vc = '') =>
         : null
 
 const sizeOf = (f) => f.filesize ?? f.filesize_approx ?? null
+// «p» — по меньшей стороне кадра: вертикальное видео 1080×1920 — это 1080p, а не 1920p.
+const resOf = (f) => (f.width && f.height ? Math.min(f.width, f.height) : f.height ?? null)
 const has = (c) => !!c && c !== 'none'
 
 function bestAudio(list) {
@@ -38,7 +40,7 @@ function dashOptions(info) {
       group: tv ? 'tv' : 'small',
       kind: 'video',
       codec,
-      height: v.height,
+      height: resOf(v),
       fps: Math.round(v.fps ?? 30),
       tbr: v.tbr ?? 0,
       format: `${v.format_id}+${a.format_id}`,
@@ -66,7 +68,7 @@ function hlsOptions(info) {
       group: tv ? 'tv' : 'small',
       kind: 'video',
       codec,
-      height: f.height,
+      height: resOf(f),
       fps: Math.round(f.fps ?? 30),
       tbr: f.tbr ?? 0,
       format: String(f.format_id),
@@ -98,7 +100,7 @@ function genericOptions(info) {
       group: 'any',
       kind: 'video',
       codec,
-      height: f.height,
+      height: resOf(f),
       fps: f.fps ? Math.round(f.fps) : null,
       tbr: f.tbr ?? 0,
       format: a ? `${f.format_id}+${a.format_id}` : muxed ? String(f.format_id) : `${f.format_id}+ba`,
@@ -106,8 +108,8 @@ function genericOptions(info) {
       bytes: vs != null ? vs + (as ?? 0) : null,
       exact: f.filesize != null && (!a || a.filesize != null),
     }
-    const old = byH.get(f.height)
-    if (!old || opt.tbr > old.tbr) byH.set(f.height, opt)
+    const old = byH.get(opt.height)
+    if (!old || opt.tbr > old.tbr) byH.set(opt.height, opt)
   }
   const opts = [...byH.values()]
   opts.push({ group: 'any', kind: 'video', best: true, format: 'bv*+ba/b', container: 'mp4/mkv', bytes: null, exact: false })

@@ -213,6 +213,7 @@ class Queue extends EventEmitter {
   enqueueInfo(id, front = false) {
     const it = this.items.get(id)
     if (!it || this.loading.has(id)) return
+    if (process.env.MEGADL_NO_AUTOINFO === '1' && !front) return // тесты без запросов к сайту
     this.infoQueue = this.infoQueue.filter((x) => x !== id)
     if (front) this.infoQueue.unshift(id)
     else this.infoQueue.push(id)

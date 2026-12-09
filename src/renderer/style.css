@@ -137,7 +137,8 @@ select.sel.small { height: 26px; font-size: 12.5px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* --- раскрытая карточка --- */
-.body { border-top: 1px solid var(--border); padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 12px; }
+.body { border-top: 1px solid var(--border); padding: 8px 14px 14px; display: flex; flex-direction: column; gap: 12px; }
+.links { margin-left: -9px; gap: 2px; }
 .head { display: flex; gap: 14px; }
 .head .meta .title { font-size: 15px; -webkit-line-clamp: 3; }
 .head .meta .sub { white-space: normal; }

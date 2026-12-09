@@ -44,7 +44,7 @@ function newer(a, b) {
 // «2026.12.06» — stable, «2026.12.08.233105» — nightly.
 const channelOf = (v) => (verParts(v).length > 3 ? 'nightly' : 'stable')
 
-const state = { version: null, channel: null, updating: false, message: '', error: false }
+const state = { version: null, channel: null, updating: false, msg: null, error: false }
 let current = null // путь к исполняемому yt-dlp
 let ready = null
 let busy = Promise.resolve()
@@ -111,12 +111,12 @@ function prepare(onLine) {
       if (!ok || (theirs && channelOf(saved.version) === 'stable' && newer(theirs, saved.version))) {
         const version = theirs ?? 'bundled'
         const dir = macDir(version)
-        onLine?.(`[megadl] копирую yt-dlp ${version} в ${USER_BIN}`)
+        onLine?.(`[megadl] copying yt-dlp ${version} to ${USER_BIN}`)
         await fs.rm(`${dir}.tmp`, { recursive: true, force: true })
         await ditto([path.join(BIN, 'yt-dlp'), `${dir}.tmp`])
         await fs.rm(dir, { recursive: true, force: true })
         await fs.rename(`${dir}.tmp`, dir)
-        onLine?.('[megadl] первый запуск новой копии yt-dlp: macOS проверяет файлы (~15 с, один раз)')
+        onLine?.('[megadl] first run of a fresh yt-dlp copy: macOS scans its files (~15 s, once)')
         const v = (await versionOf(macExe(dir))) ?? version
         await fs.writeFile(STATE_FILE, JSON.stringify({ version: v, dir }))
         current = macExe(dir)
@@ -149,7 +149,7 @@ async function latestTag(channel) {
   // Запасной путь без API: редирект /releases/latest → /releases/tag/<тег>.
   const h = await net.fetch(`https://github.com/${repo}/releases/latest`, { cache: 'no-store' })
   const tag = h.url.match(/\/tag\/([^/?#]+)/)?.[1]
-  if (!tag) throw new Error(`GitHub не ответил (HTTP ${r.status})`)
+  if (!tag) throw new Error(`GitHub API: HTTP ${r.status}`)
   return tag
 }
 
@@ -164,20 +164,20 @@ async function macUpdate(channel, onLine) {
   onLine?.(`Updating to ${channel}@${tag} …`)
   const sums = await (await net.fetch(`${base}/SHA2-256SUMS`, { cache: 'no-store' })).text()
   const want = sums.match(/^([0-9a-f]{64})\s+\*?yt-dlp_macos\.zip\s*$/im)?.[1]?.toLowerCase()
-  if (!want) throw new Error('в SHA2-256SUMS нет yt-dlp_macos.zip')
+  if (!want) throw new Error('yt-dlp_macos.zip is missing from SHA2-256SUMS')
   const res = await net.fetch(`${base}/yt-dlp_macos.zip`, { cache: 'no-store' })
   if (!res.ok) throw new Error(`yt-dlp_macos.zip: HTTP ${res.status}`)
   const buf = Buffer.from(await res.arrayBuffer())
-  if (crypto.createHash('sha256').update(buf).digest('hex') !== want) throw new Error('контрольная сумма yt-dlp_macos.zip не совпала')
+  if (crypto.createHash('sha256').update(buf).digest('hex') !== want) throw new Error('yt-dlp_macos.zip: SHA-256 mismatch')
   const tmpZip = path.join(USER_BIN, `download-${tag}.zip`)
   const dir = macDir(tag)
   try {
     await fs.writeFile(tmpZip, buf)
     await fs.rm(`${dir}.tmp`, { recursive: true, force: true })
     await ditto(['-x', '-k', tmpZip, `${dir}.tmp`])
-    onLine?.('[megadl] первый запуск новой копии yt-dlp: macOS проверяет файлы (~15 с)')
+    onLine?.('[megadl] first run of the new yt-dlp copy: macOS scans its files (~15 s)')
     const v = await versionOf(macExe(`${dir}.tmp`))
-    if (!v) throw new Error('новый yt-dlp не запускается')
+    if (!v) throw new Error('new yt-dlp binary does not start')
     await fs.rm(dir, { recursive: true, force: true })
     await fs.rename(`${dir}.tmp`, dir)
     current = macExe(dir)
@@ -196,7 +196,7 @@ async function winUpdate(target, onLine) {
   onLine?.(`$ yt-dlp ${args.join(' ')}`)
   const r = await run(current, args, { env, onLine: (l) => onLine?.(l) }).done
   if (r.code !== 0) {
-    const err = r.stderr.find((l) => l.startsWith('ERROR')) ?? r.stderr.at(-1) ?? `код ${r.code}`
+    const err = r.stderr.find((l) => l.startsWith('ERROR')) ?? r.stderr.at(-1) ?? `exit code ${r.code}`
     throw new Error(err.replace(/^ERROR:\s*/, ''))
   }
   const v = await versionOf(current)
@@ -211,7 +211,7 @@ let pendingUpdates = 0
 function update(target, onLine) {
   pendingUpdates++
   state.updating = true
-  state.message = 'Проверяю обновления…'
+  state.msg = { code: 'checking' }
   state.error = false
   const job = busy.then(async () => {
     await prepare(onLine)
@@ -222,11 +222,11 @@ function update(target, onLine) {
       if (r.version) state.version = r.version
       state.channel = channelOf(state.version)
       state.error = false
-      state.message = r.changed ? `Обновлён: ${before} → ${state.version}` : 'Последняя версия'
+      state.msg = r.changed ? { code: 'updated', from: before, to: state.version } : { code: 'latest' }
     } catch (e) {
       state.error = true
-      state.message = `Обновить не получилось: ${String(e.message).slice(0, 160)}`
-      onLine?.(`[megadl] обновление yt-dlp: ${e.message}`)
+      state.msg = { code: 'failed', text: String(e.message).slice(0, 160) }
+      onLine?.(`[megadl] yt-dlp update failed: ${e.message}`)
     } finally {
       if (--pendingUpdates === 0) state.updating = false
     }

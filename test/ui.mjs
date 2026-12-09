@@ -25,7 +25,7 @@ const dumpLog = async (id) => (await page.evaluate((id) => window.api.call('getL
 async function find(url) {
   await page.fill('#url', url)
   await page.press('#url', 'Enter')
-  const card = page.locator('.card').last()
+  const card = page.locator('.item').last()
   await card.locator('.opt').first().waitFor({ timeout: 120000 }).catch(async (e) => {
     await shot('find-failed')
     console.log(await dumpLog(null))
@@ -49,7 +49,7 @@ try {
   if (mode === 'short' || mode === 'options') {
     const url = args[0] ?? 'https://www.youtube.com/watch?v=jNQXAC9IVRw'
     const card = await find(url)
-    log('варианты:\n  ' + (await card.locator('.ogroup').allInnerTexts()).join('\n  ').replace(/\n/g, '\n  '))
+    log('варианты:\n  ' + (await card.locator('table.fmt').innerText()).replace(/\n/g, '\n  '))
     log('выбран по умолчанию:', await card.locator('.opt.sel').innerText())
     await shot('1-found')
     if (mode === 'options') {
@@ -61,9 +61,9 @@ try {
       process.exit(0)
     }
     // Явно выбираем H.264 (первый в «Для телевизора»).
-    await card.locator('.ogroup').first().locator('.opt').first().click()
+    await card.locator('tr.opt[data-group="tv"]').first().click()
     await page.click('.pick-folder')
-    log('папка:', await page.locator('.folder').getAttribute('title'))
+    log('папка:', await page.locator('.path').getAttribute('title'))
     await card.locator('button.dl').first().click()
     await waitState(card, ['downloading'], 60000)
     await page.waitForTimeout(300)
@@ -77,6 +77,14 @@ try {
     log('«Показать в папке» →', rev)
     log('ffprobe:', probe(rev.revealed))
     log('лог:\n' + (await dumpLog(id)).split('\n').filter((l) => !l.startsWith('PROG')).slice(-12).join('\n'))
+    await page.locator('.segbtns button', { hasText: 'RU' }).click()
+    await page.waitForTimeout(400)
+    await shot('4-ru')
+    await page.locator('.segbtns button').filter({ hasText: '○' }).click()
+    await page.waitForTimeout(400)
+    await shot('5-light')
+    await page.locator('.segbtns button', { hasText: 'EN' }).click()
+    await page.locator('.segbtns button').filter({ hasText: '●' }).click()
   }
   if (mode === 'long') {
     const [url, from = '4:00:00', to = '4:01:00'] = args
@@ -105,19 +113,19 @@ try {
     await shot('3-section-done')
     // 4. Отмена посреди обычной загрузки (360p ≈ 2 ГБ).
     await card.locator('.sec-on').uncheck()
-    await card.locator('.opt', { hasText: '360p 30 fps · H.264' }).click()
+    await card.locator('tr.opt[data-group="tv"]', { hasText: '360p' }).first().click()
     await page.waitForTimeout(400)
-    await card.locator('button', { hasText: 'Скачать ещё раз' }).click()
+    await card.locator('button', { hasText: 'Download again' }).click()
     await waitState(card, ['downloading'], 30000)
     const t2 = Date.now()
     while (Date.now() - t2 < 60000) {
-      const txt = await card.locator('.progtext').first().innerText().catch(() => '')
+      const txt = await card.locator('.ptext').first().innerText().catch(() => '')
       if (/\d+%/.test(txt) && !/^0%/.test(txt)) break
       await page.waitForTimeout(500)
     }
     await page.waitForTimeout(3000)
     await shot('4-before-cancel')
-    log('перед отменой:', await card.locator('.progtext').last().innerText())
+    log('перед отменой:', await card.locator('.ptext').last().innerText())
     log('файлы до отмены:', readdirSync(out).filter((n) => n.includes('OVnnmofNil0')))
     await card.locator('button.cancel').click()
     const st2 = await waitState(card, ['ready', 'error', 'done'], 30000)
@@ -141,35 +149,34 @@ try {
     await share('https://youtu.be/OVnnmofNil0?si=xyz')
     await share('https://www.youtube.com/watch?v=jNQXAC9IVRw')
     await page.waitForTimeout(600)
-    const cards = page.locator('.card')
+    const cards = page.locator('.item')
     log('карточек:', await cards.count())
     for (const c of await cards.all()) log(' -', (await c.locator('.row .title').innerText()), '|', await c.getAttribute('data-state'))
-    log('кнопка «весь плейлист»:', await page.locator('button', { hasText: 'Добавить весь плейлист' }).count())
+    log('кнопка «весь плейлист»:', await page.locator('button', { hasText: 'Add entire playlist' }).count())
     await shot('share')
     const st = await page.evaluate(() => window.api.call('init'))
     log('в очереди:', st.items.map((i) => `${i.url} (${i.source}, list=${i.listUrl})`))
   }
   if (mode === 'update') {
     // Запуск с проверкой обновлений (MEGADL_TEST_UPDATE=1 → UPD=1), потом nightly и обратно.
-    const ver = async () => `${await page.locator('.ver').innerText()}`.replace(/\s+/g, ' ')
     const waitIdle = async (ms = 300000) => {
       const t = Date.now()
       while (Date.now() - t < ms) {
-        const v = await ver()
-        if (!/проверяю/i.test(v) && !/…/.test(v.split('·')[0])) return v
+        const y = (await page.evaluate(() => window.api.call('init'))).ytdlp
+        if (!y.updating && y.version) return (await page.locator('.sbar .seg').nth(2).innerText()).replace(/\s+/g, ' ')
         await page.waitForTimeout(500)
       }
       throw new Error('обновление не закончилось')
     }
     log('после запуска:', await waitIdle())
-    await page.locator('.chk-inline', { hasText: 'nightly' }).locator('input').check()
+    await page.locator('input.nightly').check()
     await page.waitForTimeout(500)
     log('nightly:', await waitIdle())
     await shot('nightly')
-    await page.locator('.chk-inline', { hasText: 'nightly' }).locator('input').uncheck()
+    await page.locator('input.nightly').uncheck()
     await page.waitForTimeout(500)
     log('обратно stable:', await waitIdle())
-    await page.click('button:has-text("Обновить")')
+    await page.click('.sbar button:has-text("Update")')
     await page.waitForTimeout(500)
     log('«Обновить»:', await waitIdle())
     log('папки:', readdirSync(join(userData, 'bin')))
@@ -180,20 +187,20 @@ try {
     await page.click('.pick-folder')
     await page.fill('#url', url)
     await page.press('#url', 'Enter')
-    await page.waitForSelector('.group', { timeout: 120000 })
-    log('плейлист:', (await page.locator('.group').innerText()).replace(/\n/g, ' | '))
-    const cards = page.locator('.card')
+    await page.waitForSelector('.ghead', { timeout: 120000 })
+    log('плейлист:', (await page.locator('.ghead').innerText()).replace(/\n/g, ' | '))
+    const cards = page.locator('.item')
     const n = await cards.count()
     log(' первые:', (await cards.locator('.row .title').allInnerTexts()).slice(0, 3).join(' / '))
     await shot('1-playlist')
     // «Для всех» — только звук m4a; первому видео вручную выбираем 144p H.264.
-    await page.locator('.group select').selectOption('audio-m4a')
+    await page.locator('.ghead select').selectOption('audio-m4a')
     await page.waitForTimeout(400)
     const first = cards.first()
     await first.locator('.row').click()
     await first.locator('.opt').first().waitFor({ timeout: 120000 })
     log(' варианты первого:', (await first.locator('.opt').allInnerTexts()).map((t) => t.replace(/\n/g, ' ')).join(' / '))
-    await first.locator('.ogroup').first().locator('.opt').last().click()
+    await first.locator('tr.opt[data-group="tv"]').last().click()
     await page.waitForTimeout(400)
     for (const c of (await cards.all()).slice(0, 3)) log(' выбор:', await c.locator('.row .title').innerText(), '→', await c.locator('.chosen').innerText())
     await shot('2-choices')
@@ -202,9 +209,9 @@ try {
       const ids = await cards.evaluateAll((els) => els.slice(3).map((e) => e.dataset.id))
       for (const id of ids) await page.evaluate((id) => window.api.call('remove', id), id)
       await page.waitForTimeout(500)
-      log('оставил 3 из', n, '→ в шапке:', (await page.locator('.group .gmeta').innerText()))
+      log('оставил 3 из', n, '→ в шапке:', (await page.locator('.ghead .meta').innerText()))
     }
-    await page.locator('.group button', { hasText: 'Скачать все' }).click()
+    await page.locator('.ghead button', { hasText: 'Download all' }).click()
     const t = Date.now()
     while (Date.now() - t < 600000) {
       const states = await cards.evaluateAll((els) => els.map((e) => e.dataset.state))
@@ -228,13 +235,13 @@ try {
     await page.waitForSelector('.notice', { timeout: 30000 })
     await page.waitForTimeout(6000)
     log('баннер:', await page.locator('.notice').innerText())
-    log('вызовов yt-dlp после «Найти»:', calls(), '| состояния:', await page.locator('.card').evaluateAll((e) => e.map((x) => x.dataset.state)))
-    await page.click('.toolbar button:has-text("Скачать все")')
+    log('вызовов yt-dlp после «Найти»:', calls(), '| состояния:', await page.locator('.item').evaluateAll((e) => e.map((x) => x.dataset.state)))
+    await page.click('.bar button:has-text("Download all")')
     await page.waitForTimeout(8000)
-    log('после «Скачать все»: вызовов', calls(), '| состояния:', await page.locator('.card').evaluateAll((e) => e.map((x) => x.dataset.state)))
+    log('после «Скачать все»: вызовов', calls(), '| состояния:', await page.locator('.item').evaluateAll((e) => e.map((x) => x.dataset.state)))
     log('баннер:', await page.locator('.notice').innerText())
     await shot('bot')
-    await page.click('.notice button:has-text("Продолжить")')
+    await page.click('.notice button:has-text("Resume")')
     await page.waitForTimeout(8000)
     log('после «Продолжить»: вызовов', calls())
   }
@@ -244,22 +251,22 @@ try {
     await page.click('.pick-folder')
     await page.fill('#url', url)
     await page.press('#url', 'Enter')
-    const card = page.locator('.card').last()
+    const card = page.locator('.item').last()
     const st = await waitState(card, ['ready', 'error'], 120000)
-    log('без кук:', st, '|', st === 'error' ? await card.locator('.errline .t').innerText() : 'варианты есть — видео не 18+')
+    log('без кук:', st, '|', st === 'error' ? await card.locator('.errbox span').innerText() : 'варианты есть — видео не 18+')
     await page.locator('select.cookies').selectOption(browser)
     await page.waitForTimeout(500)
-    log('подсказка у кук:', (await page.locator('.cookie-hint').innerText().catch(() => '—')).replace(/\n/g, ' '))
-    if (st === 'error') await card.locator('.errline button', { hasText: 'Повторить' }).click()
-    else await card.locator('button', { hasText: 'Обновить сведения' }).click()
+    log('подсказка у кук:', (await page.locator('.status .hint').innerText({ timeout: 1500 }).catch(() => '—')).replace(/\n/g, ' '))
+    if (st === 'error') await card.locator('.errbox button', { hasText: 'Retry' }).click()
+    else await card.locator('button', { hasText: 'Refresh' }).click()
     await page.waitForTimeout(1500)
     const st2 = await waitState(card, ['ready', 'error'], 120000)
     const id = await card.getAttribute('data-id')
-    log(`с куками ${browser}:`, st2, '|', st2 === 'error' ? await card.locator('.errline .t').innerText() : (await card.locator('.opt').allInnerTexts()).length + ' вариантов')
+    log(`с куками ${browser}:`, st2, '|', st2 === 'error' ? await card.locator('.errbox span').innerText() : (await card.locator('.opt').allInnerTexts()).length + ' вариантов')
     log('лог:\n' + (await dumpLog(id)).split('\n').filter((l) => /ERROR|WARNING|cookie|Extracting/i.test(l)).slice(-8).join('\n'))
     await shot('age')
     if (st2 === 'ready') {
-      await card.locator('.ogroup').first().locator('.opt').last().click()
+      await card.locator('tr.opt[data-group="tv"]').last().click()
       await card.locator('button.dl').last().click()
       const st3 = await waitState(card, ['done', 'error'])
       log('скачивание:', st3, st3 === 'done' ? probe((await page.evaluate((id) => window.api.call('reveal', id), id)).revealed) : await card.innerText())
@@ -269,7 +276,7 @@ try {
     for (const b of ['safari', 'firefox', 'none']) {
       await page.locator('select.cookies').selectOption(b)
       await page.waitForTimeout(600)
-      log(`куки ${b}:`, (await page.locator('.cookie-hint').innerText().catch(() => '— плашки нет')).replace(/\n/g, ' '))
+      log(`куки ${b}:`, (await page.locator('.status .hint').innerText({ timeout: 1500 }).catch(() => '— плашки нет')).replace(/\n/g, ' '))
     }
     log('проверка доступа напрямую:', await page.evaluate(() => window.api.call('safariAccess')))
   }

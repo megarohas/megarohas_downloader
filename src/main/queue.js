@@ -109,7 +109,7 @@ class Queue extends EventEmitter {
 
   view(it) {
     const chosen = this.chosenOpt(it)
-    return { ...it, chosen: chosen?.key ?? null, rule: this.ruleOf(it), ruleLabel: RULES[this.ruleOf(it)]?.label }
+    return { ...it, chosen: chosen?.key ?? null, rule: this.ruleOf(it) }
   }
 
   snapshot() {
@@ -252,7 +252,7 @@ class Queue extends EventEmitter {
       it.note = null
       this.touch(it, false)
       await this.gate()
-      if (canceled) throw new yt.JobError({ kind: 'canceled', text: 'Отменено' }, true)
+      if (canceled) throw new yt.JobError({ kind: 'canceled' }, true)
       job = yt.probe(it.url, { cookies: settings.get().cookies, playlist: !!it.wantPlaylist, onLine: (l) => this.log(id, l) })
       const json = await job.promise
       if (!this.items.has(id)) return null
@@ -268,8 +268,8 @@ class Queue extends EventEmitter {
           if (e.canceled) it.state = prevState === 'loading' ? (it.opts ? 'ready' : 'new') : prevState
           else {
             it.state = 'error'
-            it.error = { kind: e.kind ?? 'other', text: e.message }
-            this.log(id, `[megadl] ошибка: ${e.message}`)
+            it.error = e.info ?? { kind: 'other', text: e.message }
+            this.log(id, `[megadl] error: ${e.kind ?? ''} ${e.message}`)
             if (e.kind === 'bot' && prevState !== 'downloading') this.pauseForBot()
           }
           this.touch(it)
@@ -310,11 +310,11 @@ class Queue extends EventEmitter {
     const pos = this.order.indexOf(it.id)
     if (!entries.length) {
       it.state = 'error'
-      it.error = { kind: 'empty', text: 'В плейлисте нет видео' }
+      it.error = { kind: 'empty' }
       this.touch(it)
       return
     }
-    const group = { id: `g${++this.seq}`, title: json.title ?? 'Плейлист', url: it.url, channel: json.channel ?? json.uploader ?? null, count: entries.length }
+    const group = { id: `g${++this.seq}`, title: json.title ?? null, url: it.url, channel: json.channel ?? json.uploader ?? null, count: entries.length }
     const kids = entries.map((e) => {
       const p = parseUrl(e.url ?? e.webpage_url ?? e.id)
       return this.newItem({
@@ -331,7 +331,7 @@ class Queue extends EventEmitter {
     })
     this.items.delete(it.id)
     this.order.splice(pos, 1, ...kids.map((k) => k.id))
-    this.log(null, `[megadl] плейлист «${group.title}»: ${kids.length} видео`)
+    this.log(null, `[megadl] playlist "${group.title}": ${kids.length} entries`)
     this.emitOrder()
     for (const k of kids) this.touch(k, false)
     this.save()
@@ -380,7 +380,7 @@ class Queue extends EventEmitter {
       const it = this.items.get(id)
       if (!it) continue
       it.state = it.opts ? 'ready' : 'new'
-      it.note = 'Очередь на паузе'
+      it.note = 'paused'
       held.push(id)
       this.touch(it, false)
     }
@@ -388,11 +388,7 @@ class Queue extends EventEmitter {
     this.infoQueue = []
     this.held = [...new Set([...(this.held ?? []), ...held])]
     this.save()
-    this.emit('notice', {
-      kind: 'bot',
-      text: `YouTube просит подтвердить, что вы не бот. Очередь на паузе${held.length ? ` (${held.length} ждут)` : ''}: выберите куки внизу или подождите несколько минут и нажмите «Продолжить».`,
-      resume: held.length > 0,
-    })
+    this.emit('notice', { kind: 'bot', held: held.length, resume: held.length > 0 })
   }
 
   resume() {
@@ -411,7 +407,7 @@ class Queue extends EventEmitter {
     if (!it || it.state === 'downloading' || it.state === 'queued') return
     const err = this.checkSection(it)
     if (err) {
-      it.error = { kind: 'section', text: err }
+      it.error = { kind: err }
       it.state = it.opts ? 'ready' : it.state === 'error' ? 'error' : 'new'
       this.touch(it)
       return
@@ -438,11 +434,11 @@ class Queue extends EventEmitter {
     if (!it.section?.on) return null
     const from = parseTime(it.section.from || '0')
     const to = parseTime(it.section.to)
-    if (Number.isNaN(from) || from == null) return 'Начало куска: время в виде ч:мм:сс'
-    if (Number.isNaN(to)) return 'Конец куска: время в виде ч:мм:сс или пусто'
-    if (to != null && to <= from) return 'Конец куска должен быть позже начала'
-    if (it.duration && from >= it.duration) return 'Начало куска позже конца видео'
-    if (it.live) return 'Кусок у идущего эфира скачать нельзя'
+    if (Number.isNaN(from) || from == null) return 'sec-from'
+    if (Number.isNaN(to)) return 'sec-to'
+    if (to != null && to <= from) return 'sec-order'
+    if (it.duration && from >= it.duration) return 'sec-after-end'
+    if (it.live) return 'sec-live'
     return null
   }
 
@@ -466,7 +462,7 @@ class Queue extends EventEmitter {
     let job = null
     this.jobs.set(id, { cancel: () => ((canceled = true), job?.cancel(), this.loading.get(id)?.cancel()) })
     it.state = 'downloading'
-    it.progress = { label: 'подготовка', busy: true }
+    it.progress = { phase: 'prepare', busy: true }
     it.file = null
     this.touch(it)
     try {
@@ -477,15 +473,15 @@ class Queue extends EventEmitter {
       const fresh = entry && Date.now() - entry.at < FRESH_MS
       // Для куска нужны живые ссылки (свежее часа); для сведений — хоть какие-то.
       if (!it.opts || (it.section.on && !fresh)) {
-        it.progress = { label: 'получаю сведения', busy: true }
+        it.progress = { phase: 'fetchinfo', busy: true }
         this.touch(it, false)
         await this.loadInfo(id)
-        if (canceled) throw new yt.JobError({ kind: 'canceled', text: 'Отменено' }, true)
+        if (canceled) throw new yt.JobError({ kind: 'canceled' }, true)
         entry = this.infos.get(id)
       }
       if (!this.items.has(id)) return
       const opt = this.chosenOpt(it)
-      if (!opt) throw new yt.JobError({ kind: 'other', text: 'Нет вариантов для скачивания' })
+      if (!opt) throw new yt.JobError({ kind: 'noopts' })
       const isFresh = entry && Date.now() - entry.at < FRESH_MS
       const onProgress = (p) => {
         it.progress = p
@@ -500,7 +496,7 @@ class Queue extends EventEmitter {
         if (sec.canFastSection(entry?.json, opt)) {
           job = sec.downloadSection({ info: entry.json, opt, folder, from, to, onProgress, onLine })
         } else {
-          this.log(id, '[megadl] этот вариант не DASH mp4/m4a — кусок через yt-dlp --download-sections (медленнее)')
+          this.log(id, '[megadl] format is not DASH MP4/M4A, trimming via yt-dlp --download-sections (slow)')
           if (isFresh) infoFile = await this.writeInfo(id, entry.json)
           else await this.gate()
           job = yt.download({ url: it.url, opt, folder, cookies: s.cookies, infoJson: infoFile, section: { from, to }, vid: it.vid, onProgress, onLine })
@@ -517,18 +513,18 @@ class Queue extends EventEmitter {
       it.progress = null
       it.doneAt = Date.now()
       it.doneOpt = opt.key
-      this.log(id, `[megadl] готово за ${result.seconds.toFixed(1)} с: ${result.file}`)
+      this.log(id, `[megadl] done in ${result.seconds.toFixed(1)} s: ${result.file}`)
     } catch (e) {
       if (!this.items.has(id)) return
       it.progress = null
       if (e.canceled || canceled) {
         it.state = it.opts ? 'ready' : 'new'
-        it.note = 'Загрузка отменена'
-        this.log(id, '[megadl] отменено')
+        it.note = 'canceled'
+        this.log(id, '[megadl] canceled')
       } else {
         it.state = 'error'
-        it.error = { kind: e.kind ?? 'other', text: e.message }
-        this.log(id, `[megadl] ошибка: ${e.message}`)
+        it.error = e.info ?? { kind: 'other', text: e.message }
+        this.log(id, `[megadl] error: ${e.kind ?? ''} ${e.message}`)
         if (e.kind === 'bot') {
           this.held = [...new Set([...(this.held ?? []), id])]
           this.pauseForBot()
@@ -565,7 +561,7 @@ class Queue extends EventEmitter {
     }
     const job = this.jobs.get(id)
     if (job) {
-      it.progress = { label: 'отмена…', busy: true }
+      it.progress = { phase: 'cancel', busy: true }
       this.touch(it, false)
       job.cancel()
     }

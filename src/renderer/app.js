@@ -1,17 +1,16 @@
 import { html, render, useState, useEffect, useRef, useMemo, useCallback } from '../../node_modules/htm/preact/standalone.module.js'
+import { getDict, errorText, phaseText } from './i18n.js'
 
 const api = window.api
 
 // ---------- форматирование ----------
 
-const nf1 = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1, minimumFractionDigits: 1 })
-const nf2 = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2, minimumFractionDigits: 2 })
-
-function fmtBytes(b) {
+function fmtBytes(t, b) {
   if (b == null || !Number.isFinite(b)) return '?'
-  if (b >= 2 ** 30) return `${nf2.format(b / 2 ** 30)} ГБ`
-  if (b >= 10 * 2 ** 20) return `${Math.round(b / 2 ** 20)} МБ`
-  return `${nf1.format(b / 2 ** 20)} МБ`
+  const nf = (d) => new Intl.NumberFormat(t.numLocale, { minimumFractionDigits: d, maximumFractionDigits: d })
+  if (b >= 2 ** 30) return `${nf(2).format(b / 2 ** 30)} ${t.units.GB}`
+  if (b >= 10 * 2 ** 20) return `${Math.round(b / 2 ** 20)} ${t.units.MB}`
+  return `${nf(1).format(b / 2 ** 20)} ${t.units.MB}`
 }
 
 function fmtDur(s) {
@@ -23,47 +22,37 @@ function fmtDur(s) {
   return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`
 }
 
-const fmtSpeed = (b) => (b ? `${nf1.format(b / 2 ** 20)} МБ/с` : '')
+const fmtSpeed = (t, b) => (b ? `${new Intl.NumberFormat(t.numLocale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(b / 2 ** 20)} ${t.units.speed}` : '')
 
-function sizeLabel(o) {
-  if (o.bytes == null || o.bytes === 0) {
-    if (o.kind === 'audio' && o.audioFormat !== 'm4a') return null
-    return 'размер неизвестен'
-  }
-  return `${o.exact ? '' : '≈ '}${fmtBytes(o.bytes)}`
+const acodecName = (a) => (!a ? '' : /^mp4a/.test(a) ? 'AAC' : a === 'opus' ? 'Opus' : a.split('.')[0])
+
+function sizeLabel(t, o) {
+  if (o.bytes == null || o.bytes === 0) return t.sizeUnknown
+  return `${o.exact ? '' : '≈ '}${fmtBytes(t, o.bytes)}`
 }
 
-function optLabel(o) {
+// Ячейки строки таблицы форматов.
+function cells(t, o) {
   if (o.kind === 'audio') {
-    if (o.audioFormat === 'mp3') return 'mp3 · конвертация, лучшее качество'
-    if (o.audioFormat === 'best') return 'как есть · лучшее качество'
-    return ['m4a', o.abr ? `${Math.round(o.abr)} кбит/с` : null].filter(Boolean).join(' · ')
+    const codec = o.audioFormat === 'mp3' ? t.mp3Codec : o.audioFormat === 'best' ? t.originalAudio : `AAC${o.abr ? ` · ${Math.round(o.abr)} ${t.units.kbps}` : ''}`
+    return { res: t.audio, fps: '', codec, container: o.audioFormat === 'best' ? '—' : o.container.toUpperCase() }
   }
-  if (o.best) return `Лучшее качество (авто) · ${o.container}`
-  return [`${o.dims ?? `${o.height}p`}${o.fps ? ` ${o.fps} fps` : ''}`, o.codec, o.container].filter(Boolean).join(' · ')
+  if (o.best) return { res: t.best, fps: '', codec: '—', container: o.container.toUpperCase() }
+  const a = acodecName(o.audio?.acodec)
+  return { res: o.dims ?? `${o.height}p`, fps: o.fps ?? '', codec: [o.codec, a].filter(Boolean).join(' / '), container: o.container.toUpperCase() }
 }
 
-const fullLabel = (o) => [o.kind === 'audio' ? `Только звук · ${optLabel(o)}` : optLabel(o), sizeLabel(o)].filter(Boolean).join(' · ')
-
-const GROUPS = {
-  tv: ['Для телевизора', 'H.264 + AAC в mp4 — играет везде, в том числе в Plex'],
-  small: ['Меньше размер', 'VP9 или AV1 + Opus в mkv'],
-  any: ['Варианты', 'что отдал сайт'],
-  audio: ['Только звук', ''],
+function summary(t, o) {
+  const c = cells(t, o)
+  const head = o.kind === 'audio' ? `${t.audio} ${c.codec}` : `${c.res}${c.fps ? ` ${c.fps}fps` : ''} ${c.codec}`
+  return `${head} ${c.container} · ${sizeLabel(t, o)}`
 }
-
-const RULES = [
-  ['tv-best', 'Для ТВ — лучшее'],
-  ['tv-1080', 'Для ТВ — не выше 1080p'],
-  ['tv-720', 'Для ТВ — не выше 720p'],
-  ['tv-480', 'Для ТВ — не выше 480p'],
-  ['small-1080', 'Меньше размер — не выше 1080p'],
-  ['audio-m4a', 'Только звук — m4a'],
-  ['audio-mp3', 'Только звук — mp3'],
-]
 
 const fastSection = (it, o) =>
   !!o && /youtube/i.test(it.extractor ?? '') && !o.hls && ((o.kind === 'video' && o.video?.ext === 'mp4' && o.audio?.ext === 'm4a') || (o.kind === 'audio' && o.audioFormat === 'm4a'))
+
+const RULE_KEYS = ['tv-best', 'tv-1080', 'tv-720', 'tv-480', 'small-1080', 'audio-m4a', 'audio-mp3']
+const CAN_DOWNLOAD = ['new', 'ready', 'error']
 
 // ---------- приложение ----------
 
@@ -72,23 +61,29 @@ function App() {
   const [items, setItems] = useState(() => new Map())
   const [settings, setSettings] = useState(null)
   const [yt, setYt] = useState(null)
-  const [info, setInfo] = useState({ platform: 'darwin', browsers: {} })
+  const [env, setEnv] = useState({ platform: 'darwin', browsers: {} })
   const [openId, setOpenId] = useState(null)
   const [collapsed, setCollapsed] = useState(() => new Set())
-  const [log, setLog] = useState(null) // { id } когда открыт
+  const [log, setLog] = useState(null)
   const [toast, setToast] = useState(null)
   const [notice, setNotice] = useState(null)
   const orderRef = useRef(order)
   orderRef.current = order
+  const t = getDict(settings?.lang)
+
+  const applySettings = (s) => {
+    setSettings(s)
+    document.documentElement.dataset.theme = s.theme
+    document.documentElement.lang = s.lang ?? 'en'
+  }
 
   useEffect(() => {
     api.call('init').then((s) => {
       setOrder(s.order)
       setItems(new Map(s.items.map((it) => [it.id, it])))
-      setSettings(s.settings)
+      applySettings(s.settings)
       setYt(s.ytdlp)
-      setInfo({ platform: s.platform, browsers: s.browsers, home: s.home })
-      document.documentElement.dataset.theme = s.settings.theme
+      setEnv({ platform: s.platform, browsers: s.browsers, home: s.home })
     })
     const offs = [
       api.on('item', (it) => setItems((m) => new Map(m).set(it.id, it))),
@@ -101,21 +96,20 @@ function App() {
         })
       }),
       api.on('ytdlp', setYt),
-      api.on('notice', (n) => setNotice(n)),
+      api.on('notice', setNotice),
       api.on('shared', (ids) => {
         if (orderRef.current.length <= ids.length) setOpenId(ids[0])
-        flash(ids.length > 1 ? `Добавлено из «Поделиться»: ${ids.length}` : 'Видео добавлено из «Поделиться»')
+        setToast({ shared: ids.length })
       }),
     ]
     return () => offs.forEach((f) => f())
   }, [])
 
-  const flashTimer = useRef(null)
-  const flash = useCallback((text) => {
-    setToast(text)
-    clearTimeout(flashTimer.current)
-    flashTimer.current = setTimeout(() => setToast(null), 2600)
-  }, [])
+  useEffect(() => {
+    if (!toast) return
+    const id = setTimeout(() => setToast(null), 2600)
+    return () => clearTimeout(id)
+  }, [toast])
 
   const toggle = useCallback((id) => {
     setOpenId((cur) => {
@@ -125,23 +119,11 @@ function App() {
     })
   }, [])
 
-  const onAdded = useCallback((ids) => {
-    if (ids.length === 1) setOpenId(ids[0])
-  }, [])
-
-  const updateSettings = (s) => {
-    setSettings(s)
-    document.documentElement.dataset.theme = s.theme
-  }
-
   if (!settings) return html`<div class="app"></div>`
 
   const list = order.map((id) => items.get(id)).filter(Boolean)
-  const counts = {
-    all: list.length,
-    can: list.filter((it) => ['new', 'ready', 'error'].includes(it.state)).length,
-    done: list.filter((it) => it.state === 'done').length,
-  }
+  const can = list.filter((it) => CAN_DOWNLOAD.includes(it.state)).length
+  const done = list.filter((it) => it.state === 'done').length
 
   const rows = []
   let lastGroup = null
@@ -149,196 +131,192 @@ function App() {
     const g = it.group
     if (g && g.id !== lastGroup) {
       const kids = list.filter((x) => x.group?.id === g.id)
-      rows.push(html`<${GroupHeader} key=${`g-${g.id}`} group=${g} kids=${kids} collapsed=${collapsed.has(g.id)}
+      const isCollapsed = collapsed.has(g.id)
+      rows.push(html`<${GroupHead} key=${`g-${g.id}`} t=${t} group=${g} kids=${kids} collapsed=${isCollapsed}
         onToggle=${() => setCollapsed((s) => { const n = new Set(s); n.has(g.id) ? n.delete(g.id) : n.add(g.id); return n })} />`)
     }
     lastGroup = g?.id ?? null
     if (g && collapsed.has(g.id)) continue
-    rows.push(html`<${Card} key=${it.id} it=${it} open=${openId === it.id} onToggle=${toggle} onLog=${(id) => setLog({ id })} />`)
+    rows.push(html`<${Item} key=${it.id} t=${t} env=${env} it=${it} open=${openId === it.id} onToggle=${toggle} onLog=${(id) => setLog({ id })} />`)
   }
 
   return html`<div class="app">
-    <${AddBar} onAdded=${onAdded} />
-    ${list.length > 0 && html`<div class="toolbar">
-      <span>${counts.all} ${plural(counts.all, 'видео', 'видео', 'видео')}${counts.done ? ` · готово ${counts.done}` : ''}</span>
+    <${Top} t=${t} onAdded=${(ids) => ids.length === 1 && setOpenId(ids[0])} />
+    ${list.length > 0 && html`<div class="bar">
+      <span class="count mono">${t.items(list.length)}${done ? ` · ${t.doneCount(done)}` : ''}</span>
       <span class="spacer"></span>
-      <label class="chk-inline" title="Какой вариант брать у видео, где вы не выбрали его сами">По умолчанию:
-        <select class="sel small" value=${settings.rule} onChange=${(e) => { api.call('setRule', '*', e.target.value); setSettings({ ...settings, rule: e.target.value }) }}>
-          ${RULES.map(([k, l]) => html`<option value=${k}>${l}</option>`)}
+      <label class="field"><span class="label">${t.defaultRule}</span>
+        <select class="sel" value=${settings.rule} onChange=${(e) => { api.call('setRule', '*', e.target.value); setSettings({ ...settings, rule: e.target.value }) }}>
+          ${RULE_KEYS.map((k) => html`<option value=${k}>${t.rules[k]}</option>`)}
         </select>
       </label>
-      ${counts.can > 1 && html`<button class="btn small primary" onClick=${() => api.call('downloadAll', null)}>Скачать все (${counts.can})</button>`}
-      ${counts.done > 0 && html`<button class="btn small" onClick=${() => api.call('clearDone')}>Убрать готовые</button>`}
+      ${can > 1 && html`<button class="btn sm primary" onClick=${() => api.call('downloadAll', null)}>${t.downloadAll(can)}</button>`}
+      ${done > 0 && html`<button class="btn sm" onClick=${() => api.call('clearDone')}>${t.clearDone}</button>`}
     </div>`}
-    ${notice && html`<div class="notice"><span>${notice.text}</span>
-      ${notice.resume && html`<button class="btn small" onClick=${() => { api.call('resume'); setNotice(null) }}>Продолжить</button>`}
-      <button class="btn small ghost" onClick=${() => setNotice(null)}>Скрыть</button></div>`}
-    <div class="list">
-      ${list.length === 0
-        ? html`<div class="empty">
-            <h2>Вставьте ссылку и нажмите «Найти»</h2>
-            <p>Видео, плейлист или канал — всё, что умеет yt-dlp. Можно несколько ссылок сразу.</p>
-            ${info.platform === 'darwin' && html`<p>Из Safari: «Поделиться» → <b>Mega Downloader</b> — видео встанет сюда в очередь.</p>`}
-          </div>`
-        : rows}
-    </div>
-    <${Footer} settings=${settings} setSettings=${updateSettings} yt=${yt} info=${info} logOpen=${!!log}
+    ${notice && html`<div class="notice"><span>${notice.kind === 'bot' ? t.botNotice(notice.held) : notice.text}</span>
+      ${notice.resume && html`<button class="btn sm" onClick=${() => { api.call('resume'); setNotice(null) }}>${t.resume}</button>`}
+      <button class="btn sm" onClick=${() => setNotice(null)}>${t.dismiss}</button></div>`}
+    <div class="list">${list.length === 0 ? html`<div class="empty">${t.empty}</div>` : rows}</div>
+    <${StatusBar} t=${t} settings=${settings} setSettings=${applySettings} yt=${yt} env=${env} logOpen=${!!log}
       onLog=${() => setLog((l) => (l ? null : { id: null }))} />
-    ${log && html`<${LogPanel} id=${log.id} item=${log.id ? items.get(log.id) : null} onClose=${() => setLog(null)} onAll=${() => setLog({ id: null })} />`}
-    ${toast && html`<div class="toast">${toast}</div>`}
+    ${log && html`<${LogPanel} t=${t} id=${log.id} item=${log.id ? items.get(log.id) : null} onClose=${() => setLog(null)} onAll=${() => setLog({ id: null })} />`}
+    ${toast && html`<div class="toast mono">${t.shared(toast.shared)}</div>`}
   </div>`
 }
 
-function plural(n, one, few, many) {
-  const m10 = n % 10
-  const m100 = n % 100
-  if (m10 === 1 && m100 !== 11) return one
-  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few
-  return many
-}
+// ---------- шапка ----------
 
-// ---------- поле ссылки ----------
-
-function AddBar({ onAdded }) {
+function Top({ t, onAdded }) {
   const [text, setText] = useState('')
-  const [err, setErr] = useState(null)
+  const [err, setErr] = useState(false)
   const submit = async () => {
     if (!text.trim()) return
     const r = await api.call('add', text)
-    if (r.bad) {
-      setErr('Это не похоже на ссылку')
-      return
-    }
-    setErr(null)
+    if (r.bad) return setErr(true)
+    setErr(false)
     setText('')
     onAdded(r.ids)
   }
   return html`<div>
-    <div class="addbar">
-      <input id="url" type="text" placeholder="Ссылка на видео или плейлист" value=${text} autofocus
-        onInput=${(e) => { setText(e.target.value); setErr(null) }}
-        onKeyDown=${(e) => e.key === 'Enter' && submit()} />
-      <button id="find" class="btn primary big" onClick=${submit}>Найти</button>
+    <div class="top">
+      <div class="mark"><i></i><b>${t.brand}</b></div>
+      <div class="urlbar">
+        <input id="url" type="text" spellcheck="false" placeholder=${t.urlPlaceholder} value=${text} autofocus
+          onInput=${(e) => { setText(e.target.value); setErr(false) }} onKeyDown=${(e) => e.key === 'Enter' && submit()} />
+        <button id="find" class="btn primary" onClick=${submit}>${t.fetch}</button>
+      </div>
     </div>
-    ${err && html`<div class="addbar hint-err">${err}</div>`}
+    ${err && html`<div class="url-err">${t.badUrl}</div>`}
   </div>`
 }
 
 // ---------- плейлист ----------
 
-function GroupHeader({ group, kids, collapsed, onToggle }) {
-  const can = kids.filter((it) => ['new', 'ready', 'error'].includes(it.state)).length
+function GroupHead({ t, group, kids, collapsed, onToggle }) {
+  const can = kids.filter((it) => CAN_DOWNLOAD.includes(it.state)).length
   const done = kids.filter((it) => it.state === 'done').length
   const rule = kids[0]?.rule ?? 'tv-best'
-  return html`<div class="group">
-    <div class="gtitle" onClick=${onToggle} title=${group.title}>
-      <span class="chev" style=${{ transform: collapsed ? 'none' : 'rotate(90deg)' }}>▸</span>
-      <span class="t">${group.title}</span>
+  return html`<div class="ghead">
+    <div class="gt" onClick=${onToggle}>
+      <span class=${`tw${collapsed ? '' : ' open'}`}>▸</span>
+      <span class="label">${t.playlist}</span>
+      <b title=${group.title ?? ''}>${group.title ?? t.playlist}</b>
     </div>
-    <span class="gmeta">${kids.length} ${plural(kids.length, 'видео', 'видео', 'видео')}${done ? ` · готово ${done}` : ''}${group.channel ? ` · ${group.channel}` : ''}</span>
+    <span class="meta mono">${t.items(kids.length)}${done ? ` · ${t.doneCount(done)}` : ''}${group.channel ? ` · ${group.channel}` : ''}</span>
     <span class="spacer"></span>
-    <label class="chk-inline" title="Для видео, где вариант не выбран вручную">Для всех:
-      <select class="sel small" value=${rule} onChange=${(e) => api.call('setRule', group.id, e.target.value)}>
-        ${RULES.map(([k, l]) => html`<option value=${k}>${l}</option>`)}
+    <label class="field"><span class="label">${t.applyToAll}</span>
+      <select class="sel" value=${rule} onChange=${(e) => api.call('setRule', group.id, e.target.value)}>
+        ${RULE_KEYS.map((k) => html`<option value=${k}>${t.rules[k]}</option>`)}
       </select>
     </label>
-    ${can > 0 && html`<button class="btn small primary" onClick=${() => api.call('downloadAll', group.id)}>Скачать все (${can})</button>`}
-    <button class="btn small ghost" title="Убрать плейлист из списка" onClick=${() => api.call('removeGroup', group.id)}>Убрать</button>
+    ${can > 0 && html`<button class="btn sm primary" onClick=${() => api.call('downloadAll', group.id)}>${t.downloadAll(can)}</button>`}
+    <button class="btn sm" onClick=${() => api.call('removeGroup', group.id)}>${t.remove}</button>
   </div>`
 }
 
-// ---------- карточка видео ----------
+// ---------- элемент очереди ----------
 
-function Card({ it, open, onToggle, onLog }) {
+function Item({ t, env, it, open, onToggle, onLog }) {
   const chosen = it.opts?.find((o) => o.key === it.chosen)
-  const sub = [it.channel, fmtDur(it.duration), it.live ? 'идёт эфир' : null].filter(Boolean).join(' · ')
-  return html`<div class=${`card${open ? ' open' : ''}${it.group ? ' ingroup' : ''}`} data-id=${it.id} data-state=${it.state}>
+  const p = it.progress ?? {}
+  const pct = p.total ? Math.min(100, (p.done / p.total) * 100) : null
+  const meta = [it.channel, fmtDur(it.duration), it.live ? 'LIVE' : null].filter(Boolean)
+  const fmt = chosen ? summary(t, chosen) : it.state === 'new' ? `${t.rules[it.rule] ?? ''} · ${t.notLoaded}` : null
+  return html`<div class=${`item${open ? ' open' : ''}${it.group ? ' ingroup' : ''}`} data-id=${it.id} data-state=${it.state}>
     <div class="row" onClick=${() => onToggle(it.id)}>
-      <span class="chev">▸</span>
       ${it.thumbnail ? html`<img class="thumb" src=${it.thumbnail} loading="lazy" alt="" />` : html`<div class="thumb"></div>`}
-      <div class="meta">
+      <div class="info">
         <div class="title">${it.title ?? it.url}</div>
-        ${sub && html`<div class="sub">${sub}</div>`}
-        <div class="chosen">${chosen ? fullLabel(chosen) : it.state === 'new' ? `${it.ruleLabel ?? ''} · ${it.group ? 'варианты — когда откроете' : 'варианты ещё не получены'}` : ''}</div>
+        <div class="sub mono">${meta.join(' · ')}${meta.length && fmt ? html`<span class="sep">│</span>` : ''}<span class="chosen">${fmt ?? ''}</span></div>
       </div>
-      <div class="status" onClick=${(e) => e.stopPropagation()}>${(!open || ['loading', 'done', 'error'].includes(it.state)) && html`<${Status} it=${it} onLog=${onLog} />`}</div>
+      <div class="right" onClick=${(e) => e.stopPropagation()}><${RowStatus} t=${t} env=${env} it=${it} open=${open} pct=${pct} onLog=${onLog} /></div>
     </div>
-    ${open && html`<${Details} it=${it} onLog=${onLog} />`}
+    ${it.state === 'downloading' && html`<div class=${`pline${p.busy || pct == null ? ' busy' : ''}`}><i style=${{ width: `${pct ?? 0}%` }}></i></div>`}
+    ${open && html`<${Detail} t=${t} env=${env} it=${it} onLog=${onLog} />`}
   </div>`
 }
 
-function Status({ it, onLog }) {
+function RowStatus({ t, env, it, open, pct, onLog }) {
+  const p = it.progress ?? {}
   switch (it.state) {
     case 'loading':
-      return html`<div class="spin"></div><span class="msg">Получаю сведения…</span>`
+      return html`<span class="dot"></span><span class="st mono">${t.fetching}</span>`
     case 'queued':
-      return html`<span class="msg">В очереди</span><button class="btn small" onClick=${() => api.call('cancel', it.id)}>Отмена</button>`
-    case 'downloading': {
-      const p = it.progress ?? {}
-      const pct = p.total ? Math.min(100, (p.done / p.total) * 100) : null
-      return html`<div class="mini-prog"><div class=${`bar${p.busy || pct == null ? ' busy' : ''}`}><i style=${{ width: `${pct ?? 0}%` }}></i></div>
-        <div class="progtext">${p.busy || pct == null ? p.label : `${Math.floor(pct)}% · ${p.label}`}</div></div>
-        <button class="btn small" onClick=${() => api.call('cancel', it.id)}>Отмена</button>`
-    }
+      return html`<span class="st mono">${t.queued}</span><button class="btn sm" onClick=${() => api.call('cancel', it.id)}>${t.cancel}</button>`
+    case 'downloading':
+      return html`<span class="st mono">${pct != null && !p.busy ? `${Math.floor(pct)}% · ` : ''}${phaseText(t, p)}</span>
+        ${!open && html`<button class="btn sm" onClick=${() => api.call('cancel', it.id)}>${t.cancel}</button>`}`
     case 'done':
-      return html`<span class="msg ok">✓ Готово</span><button class="btn small" onClick=${() => api.call('reveal', it.id)}>Показать в папке</button>`
+      return html`<span class="st ok mono">${t.done}</span>${!open && html`<button class="btn sm" onClick=${() => api.call('reveal', it.id)}>${t.reveal[env.platform] ?? t.reveal.other}</button>`}`
     case 'error':
-      return html`<span class="msg err">${short(it.error?.text)}</span><button class="btn small" onClick=${() => onLog(it.id)}>Лог</button>`
+      return html`<span class="st err">${short(errorText(t, it.error))}</span>${!open && html`<button class="btn sm" onClick=${() => onLog(it.id)}>${t.log}</button>`}`
     default:
-      return html`${it.note && html`<span class="msg">${it.note}</span>`}<button class="btn small primary dl" onClick=${() => api.call('download', it.id)}>Скачать</button>`
+      return html`${it.note && html`<span class="st mono">${t.notes[it.note] ?? it.note}</span>`}
+        ${!open && html`<button class="btn sm primary dl" onClick=${() => api.call('download', it.id)}>${t.download}</button>`}`
   }
 }
 
-const short = (t = '') => (t.length > 70 ? `${t.slice(0, 68)}…` : t)
+const short = (s = '') => (s.length > 64 ? `${s.slice(0, 62)}…` : s)
 
-function Details({ it, onLog }) {
-  const groups = useMemo(() => {
-    const g = new Map()
-    for (const o of it.opts ?? []) {
-      if (!g.has(o.group)) g.set(o.group, [])
-      g.get(o.group).push(o)
-    }
-    return [...g.entries()]
-  }, [it.opts])
+function Detail({ t, env, it, onLog }) {
   const busy = it.state === 'downloading' || it.state === 'queued'
   const chosen = it.opts?.find((o) => o.key === it.chosen)
-  return html`<div class="body">
-    <div class="infoline links">
-      <button class="btn small ghost" onClick=${() => api.call('openExternal', it.webpage ?? it.url)}>Открыть страницу</button>
-      ${it.opts && !busy && html`<button class="btn small ghost" onClick=${() => api.call('refresh', it.id)}>Обновить сведения</button>`}
-      <button class="btn small ghost" onClick=${() => onLog(it.id)}>Лог</button>
-      <button class="btn small ghost danger" onClick=${() => api.call('remove', it.id)}>Убрать из списка</button>
+  const rows = useMemo(() => {
+    const out = []
+    let g = null
+    for (const o of it.opts ?? []) {
+      if (o.group !== g) out.push({ head: (g = o.group) })
+      out.push({ o })
+    }
+    return out
+  }, [it.opts])
+  return html`<div class="detail">
+    <div class="links">
+      <button class="btn link" onClick=${() => api.call('openExternal', it.webpage ?? it.url)}>${t.openPage}</button>
+      ${it.opts && !busy && html`<button class="btn link" onClick=${() => api.call('refresh', it.id)}>${t.refresh}</button>`}
+      <button class="btn link" onClick=${() => onLog(it.id)}>${t.log}</button>
+      <button class="btn link danger" onClick=${() => api.call('remove', it.id)}>${t.remove}</button>
     </div>
 
-    ${it.listUrl && !it.group && html`<div class="infoline">Это видео из плейлиста.
-      <button class="btn small" onClick=${() => api.call('addPlaylist', it.id)}>Добавить весь плейлист</button></div>`}
+    ${it.listUrl && !it.group && html`<div class="inline">${t.partOfPlaylist}
+      <button class="btn sm" onClick=${() => api.call('addPlaylist', it.id)}>${t.addPlaylist}</button></div>`}
 
-    ${it.error && html`<div class="errline"><span class="t">${it.error.text}</span>
-      <button class="btn small" onClick=${() => onLog(it.id)}>Лог</button>
-      <button class="btn small" onClick=${() => (it.opts ? api.call('download', it.id) : api.call('refresh', it.id))}>Повторить</button></div>`}
+    ${it.error && html`<div class="errbox"><span>${errorText(t, it.error)}</span>
+      <button class="btn sm" onClick=${() => onLog(it.id)}>${t.log}</button>
+      <button class="btn sm" onClick=${() => (it.opts ? api.call('download', it.id) : api.call('refresh', it.id))}>${t.retry}</button></div>`}
 
-    ${it.state === 'loading' && html`<div class="infoline"><div class="spin"></div>Получаю сведения…</div>`}
-    ${!it.opts && it.state === 'new' && html`<div class="infoline"><div class="spin"></div>Жду очереди на запрос к сайту…</div>`}
+    ${it.state === 'loading' && html`<div class="inline mono"><span class="dot"></span>${t.fetching}</div>`}
+    ${!it.opts && it.state === 'new' && html`<div class="inline mono"><span class="dot"></span>${t.waitingMeta}</div>`}
 
-    ${it.opts && html`<div class="opts">
-      ${groups.map(([g, opts]) => html`<div class="ogroup">
-        <h4>${GROUPS[g]?.[0] ?? g}${GROUPS[g]?.[1] && html`<small>${GROUPS[g][1]}</small>`}</h4>
-        <div class="olist">
-          ${opts.map((o) => html`<label class=${`opt${o.key === it.chosen ? ' sel' : ''}`}>
-            <input type="radio" name=${`o-${it.id}`} checked=${o.key === it.chosen} disabled=${busy} onChange=${() => api.call('choose', it.id, o.key)} />
-            <span>${optLabel(o)}</span><span class="size">${sizeLabel(o) ?? ''}</span>
-          </label>`)}
-        </div>
-      </div>`)}
-    </div>`}
+    ${it.opts && html`<table class="fmt">
+      <thead><tr>
+        <th></th><th class="label">${t.cols.res}</th><th class="label">${t.cols.fps}</th><th class="label">${t.cols.codec}</th>
+        <th class="label">${t.cols.container}</th><th class="label c-size">${t.cols.size}</th>
+      </tr></thead>
+      <tbody>
+        ${rows.map((r) => r.head
+          ? html`<tr class="grp"><td colspan="6" class="label">${t.groups[r.head] ?? r.head}</td></tr>`
+          : html`<${FmtRow} t=${t} it=${it} o=${r.o} busy=${busy} />`)}
+      </tbody>
+    </table>`}
 
-    ${it.opts && !it.live && html`<${SectionRow} it=${it} chosen=${chosen} busy=${busy} />`}
+    ${it.opts && !it.live && html`<${Trim} t=${t} it=${it} chosen=${chosen} busy=${busy} />`}
 
-    <${Actions} it=${it} />
+    <${Actions} t=${t} env=${env} it=${it} />
   </div>`
 }
 
-function SectionRow({ it, chosen, busy }) {
+function FmtRow({ t, it, o, busy }) {
+  const c = cells(t, o)
+  const sel = o.key === it.chosen
+  const pick = () => !busy && api.call('choose', it.id, o.key)
+  return html`<tr class=${`opt mono${sel ? ' sel' : ''}${busy ? ' dis' : ''}`} data-group=${o.group} onClick=${pick}>
+    <td class="c-sel"><input type="radio" name=${`o-${it.id}`} checked=${sel} disabled=${busy} onChange=${pick} /></td>
+    <td>${c.res}</td><td>${c.fps}</td><td>${c.codec}</td><td>${c.container}</td><td class="c-size">${sizeLabel(t, o)}</td>
+  </tr>`
+}
+
+function Trim({ t, it, chosen, busy }) {
   const [from, setFrom] = useState(it.section?.from ?? '')
   const [to, setTo] = useState(it.section?.to ?? '')
   const timer = useRef(null)
@@ -348,62 +326,61 @@ function SectionRow({ it, chosen, busy }) {
   }
   const on = !!it.section?.on
   return html`<div>
-    <div class="section">
-      <label class="chk"><input type="checkbox" class="sec-on" checked=${on} disabled=${busy} onChange=${(e) => api.call('section', it.id, { on: e.target.checked, from, to })} />Только кусок</label>
-      <span>с</span>
-      <input type="text" class="sec-from" placeholder="0:00:00" value=${from} disabled=${!on || busy} onInput=${(e) => { setFrom(e.target.value); push({ from: e.target.value, to }) }} />
-      <span>по</span>
-      <input type="text" class="sec-to" placeholder="до конца" value=${to} disabled=${!on || busy} onInput=${(e) => { setTo(e.target.value); push({ from, to: e.target.value }) }} />
-      <span class="note">ч:мм:сс, конец можно оставить пустым</span>
+    <div class="trim mono">
+      <label><input type="checkbox" class="sec-on" checked=${on} disabled=${busy} onChange=${(e) => api.call('section', it.id, { on: e.target.checked, from, to })} /><span class="label">${t.trim}</span></label>
+      <span>${t.from}</span>
+      <input type="text" class="sec-from mono" placeholder="0:00:00" value=${from} disabled=${!on || busy} onInput=${(e) => { setFrom(e.target.value); push({ from: e.target.value, to }) }} />
+      <span>${t.to}</span>
+      <input type="text" class="sec-to mono" placeholder=${t.toPlaceholder} value=${to} disabled=${!on || busy} onInput=${(e) => { setTo(e.target.value); push({ from, to: e.target.value }) }} />
     </div>
-    ${on && chosen && !fastSection(it, chosen) && html`<div class="warnline">Для этого варианта кусок пойдёт через yt-dlp — на длинных видео это медленно. Быстро — с вариантами «Для телевизора» и звуком m4a.</div>`}
+    ${on && chosen && !fastSection(it, chosen) && html`<div class="warn" style=${{ marginTop: '6px' }}>${t.trimSlow}</div>`}
   </div>`
 }
 
-function Actions({ it }) {
+function Actions({ t, env, it }) {
   const p = it.progress ?? {}
   if (it.state === 'downloading') {
     const pct = p.total ? Math.min(100, (p.done / p.total) * 100) : null
     const parts = []
-    if (!p.busy && p.done != null) parts.push(`${fmtBytes(p.done)} / ${p.total ? `${p.approx ? '≈ ' : ''}${fmtBytes(p.total)}` : '?'}`)
-    if (!p.busy && p.speed) parts.push(fmtSpeed(p.speed))
-    if (!p.busy && p.eta != null && Number.isFinite(p.eta)) parts.push(`осталось ${fmtDur(p.eta)}`)
-    return html`<div class="actions">
+    if (pct != null && !p.busy) parts.push(`${Math.floor(pct)}%`)
+    if (!p.busy && p.done != null) parts.push(`${fmtBytes(t, p.done)} / ${p.total ? `${p.approx ? '≈ ' : ''}${fmtBytes(t, p.total)}` : '?'}`)
+    if (!p.busy && p.speed) parts.push(fmtSpeed(t, p.speed))
+    if (!p.busy && p.eta != null && Number.isFinite(p.eta)) parts.push(`${t.eta} ${fmtDur(p.eta)}`)
+    return html`<div class="act">
       <div class="prog">
-        <div class=${`bar${p.busy || pct == null ? ' busy' : ''}`}><i style=${{ width: `${pct ?? 0}%` }}></i></div>
-        <div class="progtext"><b>${p.label}</b>${pct != null && !p.busy ? ` · ${Math.floor(pct)}%` : ''}${parts.length ? ` · ${parts.join(' · ')}` : ''}</div>
+        <div class=${`track${p.busy || pct == null ? ' busy' : ''}`}><i style=${{ width: `${pct ?? 0}%` }}></i></div>
+        <div class="ptext mono"><b>${phaseText(t, p)}</b>${parts.length ? `  ${parts.join('  ·  ')}` : ''}</div>
       </div>
-      <button class="btn cancel" onClick=${() => api.call('cancel', it.id)}>Отмена</button>
+      <button class="btn cancel" onClick=${() => api.call('cancel', it.id)}>${t.cancel}</button>
     </div>`
   }
   if (it.state === 'queued') {
-    return html`<div class="actions"><span class="infoline">В очереди — начнётся после текущей загрузки</span><button class="btn" onClick=${() => api.call('cancel', it.id)}>Отмена</button></div>`
+    return html`<div class="act"><span class="inline mono">${t.queued}</span><button class="btn cancel" onClick=${() => api.call('cancel', it.id)}>${t.cancel}</button></div>`
   }
   if (it.state === 'done') {
     const name = it.file?.split(/[\\/]/).pop()
-    return html`<div class="actions">
-      <div class="done-line">✓ Готово <span class="fname" title=${it.file}>${name}</span></div>
-      <span class="spacer" style=${{ flex: 1 }}></span>
-      <button class="btn reveal" onClick=${() => api.call('reveal', it.id)}>Показать в папке</button>
-      <button class="btn" onClick=${() => api.call('download', it.id)}>Скачать ещё раз</button>
+    return html`<div class="act">
+      <span class="st ok mono">${t.done}</span>
+      <span class="fname mono" title=${it.file}>${name}</span>
+      <button class="btn reveal" onClick=${() => api.call('reveal', it.id)}>${t.reveal[env.platform] ?? t.reveal.other}</button>
+      <button class="btn" onClick=${() => api.call('download', it.id)}>${t.downloadAgain}</button>
     </div>`
   }
-  return html`<div class="actions">
-    <button class="btn primary big dl" disabled=${it.state === 'loading'} onClick=${() => api.call('download', it.id)}>Скачать</button>
-    ${it.note && html`<span class="infoline">${it.note}</span>`}
+  return html`<div class="act">
+    <button class="btn primary dl" disabled=${it.state === 'loading'} onClick=${() => api.call('download', it.id)}>${t.download}</button>
+    ${it.note && html`<span class="inline mono">${t.notes[it.note] ?? it.note}</span>`}
   </div>`
 }
 
-// ---------- низ окна ----------
+// ---------- статус-бар ----------
 
-function Footer({ settings, setSettings, yt, info, logOpen, onLog }) {
+function StatusBar({ t, settings, setSettings, yt, env, logOpen, onLog }) {
   const c = settings.cookies ?? { mode: 'none' }
   const cookieValue = c.mode === 'browser' ? c.browser : c.mode === 'file' ? 'file' : 'none'
-  const browsers = Object.entries(info.browsers).filter(([k]) => k !== 'safari' || info.platform === 'darwin')
-  // Доступ к кукам Safari проверяем по-настоящему: при выборе Safari и каждый раз,
-  // когда окно снова в фокусе (вернулись из Системных настроек).
+  const browsers = Object.entries(env.browsers).filter(([k]) => k !== 'safari' || env.platform === 'darwin')
   const isSafari = c.mode === 'browser' && c.browser === 'safari'
   const [safari, setSafari] = useState(null)
+  // Доступ к кукам Safari проверяется по-настоящему: при выборе и при возврате в окно.
   useEffect(() => {
     if (!isSafari) return setSafari(null)
     const check = () => api.call('safariAccess').then(setSafari)
@@ -419,47 +396,46 @@ function Footer({ settings, setSettings, yt, info, logOpen, onLog }) {
     } else setSettings(await api.call('setCookies', v === 'none' ? { mode: 'none' } : { mode: 'browser', browser: v }))
   }
   let hint = null
-  if (isSafari && safari === 'denied') {
-    hint = html`<span>Safari: приложению нужен «Полный доступ к диску».</span><button class="btn small" onClick=${() => api.call('openPrivacy')}>Открыть настройки</button>`
-  } else if (isSafari && safari === 'ok') {
-    hint = html`<span class="ok-hint">✓ Куки Safari доступны</span>`
-  } else if (isSafari && safari === 'missing') {
-    hint = html`<span>Safari: файл с куками не найден — войдите в YouTube в Safari.</span>`
-  } else if (c.mode === 'browser' && c.browser === 'chrome' && info.platform === 'darwin') {
-    hint = html`<span>Chrome: если macOS спросит доступ к «Chrome Safe Storage» — нажмите «Разрешить».</span>`
-  } else if (c.mode === 'browser' && ['chrome', 'edge', 'brave'].includes(c.browser) && info.platform === 'win32') {
-    hint = html`<span>Chrome/Edge/Brave на Windows часто не отдают куки. Надёжнее Firefox или файл cookies.txt (расширение «Get cookies.txt LOCALLY»).</span>`
-  } else if (c.mode === 'file') {
-    hint = html`<span style=${{ color: 'var(--muted)' }}>Файл: ${c.file}</span>`
-  }
-  return html`<div class="footer">
-    <div class="frow">
-      <span>Папка:</span><span class="folder" title=${settings.folder}>${info.home && settings.folder.startsWith(info.home) ? `~${settings.folder.slice(info.home.length)}` : settings.folder}</span>
-      <button class="btn small pick-folder" onClick=${async () => setSettings(await api.call('pickFolder'))}>Выбрать…</button>
-      <button class="btn small ghost" onClick=${() => api.call('openFolder')}>Открыть</button>
+  if (isSafari && safari === 'denied') hint = html`<div class="hint"><span>${t.safari.denied}</span><button class="btn sm" onClick=${() => api.call('openPrivacy')}>${t.safari.openSettings}</button></div>`
+  else if (isSafari && safari === 'ok') hint = html`<div class="hint ok mono">✓ ${t.safari.ok}</div>`
+  else if (isSafari && safari === 'missing') hint = html`<div class="hint">${t.safari.missing}</div>`
+  else if (c.mode === 'file') hint = html`<div class="hint plain mono">cookies.txt: ${c.file}</div>`
+  const folder = env.home && settings.folder.startsWith(env.home) ? `~${settings.folder.slice(env.home.length)}` : settings.folder
+  const m = yt?.updating ? { code: 'checking' } : yt?.msg
+  return html`<div class="status">
+    ${hint}
+    <div class="sbar mono">
+      <div class="seg"><span class="label">${t.folder}</span><span class="path" title=${settings.folder}>${folder}</span>
+        <button class="btn link pick-folder" onClick=${async () => setSettings(await api.call('pickFolder'))}>${t.choose}</button>
+        <button class="btn link" onClick=${() => api.call('openFolder')}>${t.open}</button></div>
+      <div class="seg"><span class="label">${t.cookies}</span>
+        <select class="sel cookies" value=${cookieValue} onChange=${onCookies}>
+          <option value="none">${t.cookieNone}</option>
+          ${browsers.map(([k, l]) => html`<option value=${k}>${l}</option>`)}
+          <option value="file">${c.mode === 'file' ? t.cookieFileSet : t.cookieFile}</option>
+        </select></div>
+      <div class="seg"><span class="ver">yt-dlp <b class="ytver">${yt?.version ?? '…'}</b>${yt?.channel === 'nightly' ? ' nightly' : ''}</span>
+        ${m && html`<span class=${`m${m.code === 'failed' ? ' err' : ''}`}>${t.ytMsg[m.code]?.(m) ?? ''}</span>`}
+        <button class="btn sm" disabled=${yt?.updating} onClick=${() => api.call('updateYtdlp')}>${t.update}</button>
+        <label class="chk"><input type="checkbox" class="nightly" checked=${!!settings.nightly} disabled=${yt?.updating}
+          onChange=${(e) => { setSettings({ ...settings, nightly: e.target.checked }); api.call('setNightly', e.target.checked) }} />${t.nightly}</label></div>
+      <div class="spacer"></div>
+      <div class="seg">
+        <button class=${`btn sm log-btn${logOpen ? ' primary' : ''}`} onClick=${onLog}>${t.log}</button>
+        <div class="segbtns">
+          ${['en', 'ru'].map((l) => html`<button class=${(settings.lang ?? 'en') === l ? 'on' : ''} onClick=${async () => setSettings(await api.call('setLang', l))}>${l.toUpperCase()}</button>`)}
+        </div>
+        <div class="segbtns">
+          ${['dark', 'light'].map((th) => html`<button class=${settings.theme === th ? 'on' : ''} title=${t.theme} onClick=${async () => setSettings(await api.call('setTheme', th))}>${th === 'dark' ? '●' : '○'}</button>`)}
+        </div>
+      </div>
     </div>
-    <div class="frow">
-      <select class="sel small cookies" value=${cookieValue} onChange=${onCookies} title="Куки нужны для видео 18+ и когда YouTube просит подтвердить, что вы не бот">
-        <option value="none">Куки: нет</option>
-        ${browsers.map(([k, l]) => html`<option value=${k}>Куки: ${l}</option>`)}
-        <option value="file">${c.mode === 'file' ? 'Куки: файл cookies.txt' : 'Куки: файл cookies.txt…'}</option>
-      </select>
-      <span class="ver">yt-dlp <b class="ytver">${yt?.version ?? '…'}</b>${yt?.channel === 'nightly' ? ' (nightly)' : ''}
-        ${yt?.updating ? html`<span class="m">· проверяю обновления…</span>` : yt?.message && html`<span class=${`m${yt.error ? ' err' : ''}`}>· ${yt.message}</span>`}</span>
-      <button class="btn small" disabled=${yt?.updating} onClick=${() => api.call('updateYtdlp')}>Обновить</button>
-      <label class="chk-inline" title="Ночные сборки yt-dlp: когда YouTube что-то ломает, исправление сначала приходит туда">
-        <input type="checkbox" checked=${!!settings.nightly} disabled=${yt?.updating} onChange=${(e) => { setSettings({ ...settings, nightly: e.target.checked }); api.call('setNightly', e.target.checked) }} />nightly</label>
-      <span class="spacer"></span>
-      <button class=${`btn small${logOpen ? ' primary' : ''} log-btn`} onClick=${onLog}>Лог</button>
-      <button class="btn small icon-btn" title="Тема" onClick=${async () => setSettings(await api.call('setTheme', settings.theme === 'light' ? 'dark' : 'light'))}>${settings.theme === 'light' ? '☾' : '☀'}</button>
-    </div>
-    ${hint && html`<div class="cookie-hint">${hint}</div>`}
   </div>`
 }
 
 // ---------- лог ----------
 
-function LogPanel({ id, item, onClose, onAll }) {
+function LogPanel({ t, id, item, onClose, onAll }) {
   const [lines, setLines] = useState([])
   const pre = useRef(null)
   const stick = useRef(true)
@@ -479,14 +455,14 @@ function LogPanel({ id, item, onClose, onAll }) {
     if (stick.current && pre.current) pre.current.scrollTop = pre.current.scrollHeight
   }, [lines])
   return html`<div class="log">
-    <div class="lhead">
-      <b>Лог</b><span style=${{ color: 'var(--muted)' }}>${item ? `— ${item.title ?? item.url}` : '— всё'}</span>
+    <div class="lh">
+      <span class="label">${t.logTitle}</span><span class="mono" style=${{ color: 'var(--muted)' }}>${item ? item.title ?? item.url : t.logAll}</span>
       <span class="spacer"></span>
-      ${id && html`<button class="btn small" onClick=${onAll}>Весь лог</button>`}
-      <button class="btn small" onClick=${() => navigator.clipboard.writeText(lines.join('\n'))}>Копировать</button>
-      <button class="btn small" onClick=${onClose}>Закрыть</button>
+      ${id && html`<button class="btn sm" onClick=${onAll}>${t.showAll}</button>`}
+      <button class="btn sm" onClick=${() => navigator.clipboard.writeText(lines.join('\n'))}>${t.copy}</button>
+      <button class="btn sm" onClick=${onClose}>${t.close}</button>
     </div>
-    <pre ref=${pre} onScroll=${(e) => (stick.current = e.target.scrollHeight - e.target.scrollTop - e.target.clientHeight < 30)}>${lines.length ? lines.join('\n') : 'Пусто'}</pre>
+    <pre ref=${pre} onScroll=${(e) => (stick.current = e.target.scrollHeight - e.target.scrollTop - e.target.clientHeight < 30)}>${lines.length ? lines.join('\n') : t.logEmpty}</pre>
   </div>`
 }
 

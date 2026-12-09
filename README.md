@@ -1,103 +1,104 @@
 # Mega Downloader
 
-Качалка видео для macOS и Windows на основе [yt-dlp](https://github.com/yt-dlp/yt-dlp). Главное — YouTube, но работает всё, что умеет yt-dlp. Всё нужное (yt-dlp, ffmpeg, Deno) уже внутри приложения, ставить ничего не надо.
+[Русская версия](README.ru.md)
 
-## Что умеет
+A video downloader for macOS and Windows built on [yt-dlp](https://github.com/yt-dlp/yt-dlp). YouTube is the primary target; anything yt-dlp supports works. yt-dlp, ffmpeg/ffprobe and Deno are bundled — nothing else to install.
 
-- **Ссылка → «Найти» (или Enter).** Превью, название, канал, длительность и список вариантов, которые у этого видео реально есть. Можно вставить сразу несколько ссылок.
-- **Варианты:**
-  - **«Для телевизора»** — H.264 + AAC в mp4. Играет везде, в том числе в Plex на ТВ-приставке. Выбран по умолчанию.
-  - **«Меньше размер»** — VP9 или AV1 + Opus в mkv: на каждое разрешение один, самый лёгкий.
-  - **«Только звук»** — m4a как есть или mp3 (конвертация).
-  - Размер = видео + звук. «≈» — YouTube дал только примерный размер. У вертикальных видео вместо «1080p» показаны настоящие размеры кадра, например «608×1080».
-- **Кусок с–по.** Галка «Только кусок», время `ч:мм:сс`, конец можно не указывать. Для вариантов «Для телевизора» и m4a кусок качается быстро даже из середины многочасового стрима: приложение берёт только нужные байты, а не весь файл. Пример: минута 1080p60 с 4-го часа восьмичасового стрима — 12 секунд. Кусок ложится на границы сегментов, поэтому лишние секунды по краям — это нормально. Звук выровнен по первому кадру видео. Для остальных вариантов кусок качается через `yt-dlp --download-sections`, а это на длинных видео медленно.
-- **Очередь и плейлисты.** Ссылка на плейлист или канал разворачивается в список видео, у каждого свои настройки. В заголовке плейлиста есть «Для всех» — правило для видео, где вариант не выбран вручную (например, «Для ТВ — не выше 1080p» или «Только звук — m4a»), — и кнопка «Скачать все». Если у видео в ссылке есть `list=`, в карточке появится кнопка «Добавить весь плейлист». Очередь сохраняется между запусками.
-- **«Поделиться» в Safari (macOS).** На странице видео: «Поделиться» → **Mega Downloader**. Видео встаёт в очередь, а приложение открывается в фоне и не отнимает фокус. Можно накидать несколько видео, а потом открыть приложение и для каждого выбрать вариант.
-- **Загрузка:** полоса прогресса, «скачано / всего», скорость, «осталось», подпись «видео 1/2» / «звук 2/2» / «склейка». «Отмена» останавливает yt-dlp и ffmpeg и удаляет недокачанное. В конце — «Показать в папке».
-- **Понятные ошибки** вместо сырого текста. Сырой вывод yt-dlp и ffmpeg — по кнопке «Лог».
-- Тёмная тема по умолчанию (☀ — светлая). Папка, куки и тема запоминаются.
+The interface is in English by default; Russian is available (EN/RU in the status bar).
 
-## Установка
+## Features
+
+- **URL → Fetch (or Enter).** Thumbnail, title, channel, duration and the formats actually available for this video. Several URLs can be pasted at once.
+- **Formats:**
+  - **H.264 / AAC · MP4** — one entry per resolution/frame rate (highest bitrate). Default.
+  - **VP9 / AV1 · MKV** — one entry per resolution/frame rate, the smallest stream.
+  - **Audio only** — M4A (AAC, no transcode) or MP3 V0 (transcode).
+  - Size = video + audio. `≈` means YouTube reported an estimate. Portrait videos show the actual frame size (e.g. `608×1080`).
+- **Trim.** `h:mm:ss` from/to, empty end = until the end. For H.264 / AAC · MP4 and M4A the app reads the DASH segment index (`sidx`) and downloads only the bytes of the required segments, then remuxes with `ffmpeg -c copy` — fast even in the middle of a multi-hour stream (1 min of 1080p60 from hour 4 of an 8-hour stream: 12 s). Cuts land on segment boundaries; audio is aligned to the first video frame and trimmed to the video end. Other formats fall back to `yt-dlp --download-sections` (slow on long videos).
+- **Queue and playlists.** A playlist or channel URL expands into individual items, each with its own format. The playlist header has **Apply to all** (a rule for items without a manual choice, e.g. `H.264 — ≤1080p`, `Audio — M4A`) and **Download all**. A video URL with `list=` gets an **Add entire playlist** action. The queue persists across launches.
+- **Share from Safari (macOS).** Share → **Mega Downloader** adds the page to the queue; the app opens in the background without taking focus.
+- **Download:** progress, downloaded/total, speed, ETA, phase (`Video 1/2`, `Audio 2/2`, `Merging`). **Cancel** kills the yt-dlp/ffmpeg process tree and removes partial files. **Show in Finder/Explorer** at the end.
+- **Errors** are mapped to short messages; raw yt-dlp/ffmpeg output is in **Log**.
+- Dark (default) and light themes. Folder, cookie source, language and theme are remembered.
+
+## Install
 
 ### macOS
 
-Откройте `Mega Downloader-<версия>-arm64.dmg` (Apple Silicon) или `…-x64.dmg` (Intel) и перетащите приложение в «Программы».
+Open `Mega Downloader-<version>-arm64.dmg` (Apple Silicon) or `…-x64.dmg` (Intel) and drag the app to Applications.
 
-Приложение не подписано сертификатом Apple, поэтому:
+The app is not signed with an Apple certificate:
 
-- **«Не удаётся открыть»:** «Системные настройки → Конфиденциальность и безопасность» → внизу «Всё равно открыть».
-- **«Приложение повреждено»:** в Терминале
+- **"cannot be opened":** System Settings → Privacy & Security → **Open Anyway**.
+- **"is damaged":**
   ```bash
   xattr -dr com.apple.quarantine "/Applications/Mega Downloader.app"
   ```
-- **Не запускается совсем:** подпишите ad-hoc
+- **does not start at all:** ad-hoc sign it
   ```bash
   codesign --force --deep -s - "/Applications/Mega Downloader.app"
   ```
 
-Собранное на этом же Маке открывается без предупреждений.
+The first launch takes ~15 s: yt-dlp is copied to the app data folder and macOS scans its files once. After that each call takes a fraction of a second.
 
-**Первый запуск** занимает ~15 секунд: приложение копирует yt-dlp в свою папку, и macOS один раз проверяет его файлы. Дальше каждый вызов — доли секунды.
-
-**Пункт «Поделиться».** macOS видит расширение после первого запуска приложения, и приложение само его включает. Если в меню «Поделиться» его нет: «Поделиться» → «Изменить расширения…» (или «Системные настройки → Основные → Объекты входа и расширения → Общий доступ») → включить Mega Downloader.
+**Share menu.** macOS registers the extension on the first launch of the app; the app enables it. If it is missing: Share → Edit Extensions… (or System Settings → General → Login Items & Extensions → Sharing) → enable Mega Downloader.
 
 ### Windows
 
-- `Mega Downloader-Setup-<версия>.exe` — установщик (можно выбрать папку).
-- `Mega Downloader-<версия>-portable.exe` — без установки, просто запустить.
+- `Mega Downloader-Setup-<version>.exe` — installer (install location selectable).
+- `Mega Downloader-<version>-portable.exe` — no installation.
 
-SmartScreen предупредит о неподписанном приложении: «Подробнее» → «Выполнить в любом случае».
+SmartScreen: **More info** → **Run anyway**.
 
-## Куки
+## Cookies
 
-Без кук не скачать видео 18+, и иногда YouTube просит «подтвердить, что вы не бот» (чаще через VPN). Внизу окна есть «Куки: нет ▾»: выберите браузер, где вы вошли в YouTube, или файл cookies.txt. **Куки используются только если вы сами выбрали источник.**
+Required for age-restricted videos and sometimes for YouTube's bot check (common over VPN). Pick the source in the status bar: a browser signed in to YouTube or a `cookies.txt` file. **Cookies are used only when a source is selected.**
 
-- **Firefox** — yt-dlp читает профиль напрямую. Самый надёжный вариант, особенно на Windows.
-- **Chrome на macOS** — macOS спросит доступ к «Chrome Safe Storage» в связке ключей: нажмите «Разрешить».
-- **Safari** — приложению нужен «Полный доступ к диску»: «Системные настройки → Конфиденциальность и безопасность → Полный доступ к диску» → добавить Mega Downloader. Кнопка «Открыть настройки» появляется рядом с выбором кук. Без доступа будет ошибка «Не получилось прочитать куки из Safari». Приложение не подписано, поэтому после обновления на новую версию доступ, возможно, придётся выдать заново.
-- **Chrome / Edge / Brave на Windows** — новые версии шифруют куки (App-Bound Encryption), и yt-dlp часто не может их прочитать. Выберите Firefox или файл cookies.txt: его можно выгрузить расширением «Get cookies.txt LOCALLY».
-- **Файл cookies.txt** (формат Netscape) — приложение каждый раз делает копию, сам файл не меняется.
+- **Firefox** — read directly from the profile. Most reliable, especially on Windows.
+- **Chrome (macOS)** — macOS asks for access to "Chrome Safe Storage" in Keychain: Allow.
+- **Safari** — requires **Full Disk Access** for the app (System Settings → Privacy & Security → Full Disk Access). The status bar shows whether Safari cookies are accessible. The app is ad-hoc signed, so the permission may have to be granted again after an update.
+- **Chrome / Edge / Brave (Windows)** — App-Bound Encryption usually prevents yt-dlp from reading them; use Firefox or `cookies.txt` (e.g. the "Get cookies.txt LOCALLY" extension).
+- **cookies.txt** (Netscape format) — the app passes a temporary copy; the file itself is never modified.
 
-## yt-dlp и обновления
+## yt-dlp updates
 
-YouTube регулярно что-то ломает, и исправления приходят в новых версиях yt-dlp.
+- On first launch yt-dlp is copied to the app data folder (the app bundle / Program Files are not writable).
+- Every launch checks for an update in the background; the version is shown in the status bar with an **Update** button.
+- **nightly** switches to nightly builds (fixes for YouTube breakage usually land there first); unchecking returns to the latest stable.
+- **Windows:** `yt-dlp -U` / `--update-to nightly|stable`.
+- **macOS:** the bundled build is the onedir `yt-dlp_macos.zip`. The single-file `yt-dlp_macos` unpacks itself on every run and macOS rescans it each time (14 s per call vs 0.2 s). The onedir build does not support `-U`, so the app updates it itself: latest GitHub release → SHA-256 from `SHA2-256SUMS` → unpack → one warm-up run → switch.
 
-- При первом запуске yt-dlp копируется в папку данных приложения. Внутри `.app` и в Program Files писать нельзя.
-- При каждом запуске приложение в фоне проверяет обновление. Версия видна внизу, рядом кнопка «Обновить».
-- Галка **nightly** — ночные сборки: когда YouTube что-то ломает, исправление сначала приходит туда. Снимите галку — вернётся последняя стабильная версия.
-- **Windows:** обычное `yt-dlp -U` / `--update-to nightly|stable`.
-- **macOS:** внутри — onedir-сборка `yt-dlp_macos.zip`. Однофайловая `yt-dlp_macos` распаковывается при каждом запуске, и macOS каждый раз заново её проверяет: 14 с на вызов против 0,2 с. Onedir-сборка не умеет `-U`, поэтому обновляет само приложение: берёт последний релиз с GitHub, проверяет SHA-256 из `SHA2-256SUMS`, распаковывает, один раз запускает (macOS проверяет файлы ~15 с) и переключается.
-
-Где лежат данные (настройки, очередь, копия yt-dlp):
+App data (settings, queue, yt-dlp copy):
 
 - macOS: `~/Library/Application Support/Mega Downloader/`
 - Windows: `%APPDATA%\Mega Downloader\`
 
-Если с yt-dlp что-то совсем не так, удалите там папку `bin`: при следующем запуске приложение заново возьмёт встроенную копию.
+Deleting the `bin` folder there makes the app restore the bundled yt-dlp on the next launch.
 
-## Как это устроено
+## Implementation notes
 
-- Каждый запуск yt-dlp — с массивом аргументов, по абсолютным путям и с `--encoding utf-8`. Ffmpeg и Deno берутся изнутри приложения: Deno нужен yt-dlp для JS-задач YouTube, без него пропадает часть форматов.
-- «Найти» — один запрос `yt-dlp -J`. Ответ хранится в памяти. Если он свежее часа, скачивание идёт через `--load-info-json`, без второго запроса к YouTube.
-- К YouTube приложение ходит по одному запросу, с паузой 2,5 с, и в цикле ничего не повторяет. Если YouTube попросил подтвердить, что вы не бот, очередь встаёт на паузу: выберите куки или подождите и нажмите «Продолжить».
-- Загрузки идут по одной, остальные ждут в очереди.
+- yt-dlp is spawned with an argument array, absolute paths and `--encoding utf-8`; ffmpeg and Deno come from the app bundle (Deno is required by yt-dlp for YouTube JS challenges).
+- **Fetch** is a single `yt-dlp -J --flat-playlist`. A response younger than one hour is reused via `--load-info-json`, so the download does not hit YouTube again.
+- YouTube requests are serialized with a 2.5 s gap and never retried in a loop. On a bot check the queue pauses until the user resumes.
+- Downloads run one at a time.
+- Trim range requests go through Electron's `net.fetch` (Chromium network stack, honours the system proxy like yt-dlp does — googlevideo URLs are bound to the client IP).
 
-## Сборка из исходников
+## Build from source
 
-Нужны Node.js 20+ и, для расширения «Поделиться», Command Line Tools (`swiftc`).
+Node.js 20+; Command Line Tools (`swiftc`) for the Share extension.
 
 ```bash
 npm install
-npm run fetch:bin        # yt-dlp, ffmpeg, ffprobe, Deno для darwin-arm64, darwin-x64, win32-x64 → build/bin/
-npm start                # запуск из исходников
-npm run dist:mac         # dist/Mega Downloader-<версия>-arm64.dmg и -x64.dmg
-npm run dist:win         # dist/Mega Downloader-Setup-<версия>.exe и -<версия>-portable.exe (Wine не нужен)
+npm run fetch:bin        # yt-dlp, ffmpeg, ffprobe, Deno for darwin-arm64, darwin-x64, win32-x64 → build/bin/
+npm start
+npm run dist:mac         # dist/Mega Downloader-<version>-arm64.dmg and -x64.dmg
+npm run dist:win         # dist/Mega Downloader-Setup-<version>.exe and -<version>-portable.exe (no Wine needed)
 ```
 
-Перед каждой новой сборкой поднимайте версию: `npm version patch --no-git-tag-version`.
+Bump the version before every build: `npm version patch --no-git-tag-version`.
 
-Проверка через интерфейс (невидимое окно, клики через Playwright): `node test/ui.mjs short|options URL|long URL|playlist URL|share|update`.
+UI tests (hidden window, Playwright): `node test/ui.mjs short|options URL|long URL|playlist URL|share|update|cookiehint`.
 
-## Лицензии
+## License
 
-Код приложения — MIT. Внутри: yt-dlp (Unlicense), Deno (MIT), ffmpeg (GPL; сборки martin-riedl.de для macOS и yt-dlp/FFmpeg-Builds для Windows).
+MIT. Bundled: yt-dlp (Unlicense), Deno (MIT), ffmpeg (GPL; martin-riedl.de builds for macOS, yt-dlp/FFmpeg-Builds for Windows).

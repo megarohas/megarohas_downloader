@@ -6,6 +6,14 @@
 import AppKit
 import UniformTypeIdentifiers
 
+enum L10n {
+    static let ru = Locale.preferredLanguages.first?.hasPrefix("ru") ?? false
+    static let adding = ru ? "Добавляю в Mega Downloader…" : "Adding to Mega Downloader…"
+    static let added = ru ? "✓ Добавлено в Mega Downloader" : "✓ Added to Mega Downloader"
+    static let noLink = ru ? "На странице нет ссылки" : "No link on this page"
+    static let noApp = ru ? "Mega Downloader не найден" : "Mega Downloader not found"
+}
+
 enum ShareLink {
     // URLComponents не кодирует & и = внутри значения — кодируем сами,
     // оставляя только безопасные символы RFC 3986.
@@ -26,7 +34,7 @@ enum ShareLink {
 @objc(ShareViewController)
 final class ShareViewController: NSViewController {
     private var started = false
-    private let label = NSTextField(labelWithString: "Добавляю в Mega Downloader…")
+    private let label = NSTextField(labelWithString: L10n.adding)
 
     override func loadView() {
         let v = NSView(frame: NSRect(x: 0, y: 0, width: 340, height: 60))
@@ -86,7 +94,7 @@ final class ShareViewController: NSViewController {
     private func send(_ urls: [URL]) {
         let targets = urls.compactMap(ShareLink.target(for:))
         guard !targets.isEmpty else {
-            label.stringValue = "На странице нет ссылки"
+            label.stringValue = L10n.noLink
             finish(after: 1.5)
             return
         }
@@ -104,7 +112,7 @@ final class ShareViewController: NSViewController {
         }
         group.notify(queue: .main) { [weak self] in
             guard let self else { return }
-            self.label.stringValue = failed ? "Не нашёл приложение Mega Downloader" : "✓ Добавлено в Mega Downloader"
+            self.label.stringValue = failed ? L10n.noApp : L10n.added
             self.finish(after: failed ? 2.0 : 0.8)
         }
     }

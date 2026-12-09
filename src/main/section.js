@@ -35,7 +35,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 class Canceled extends Error {
   constructor() {
-    super('Отменено')
+    super('Canceled')
     this.canceled = true
   }
 }
@@ -106,7 +106,7 @@ async function readIndex(url, headers, filesize, ctx) {
       const ref = head.readUInt32BE(p)
       const dur = head.readUInt32BE(p + 4)
       p += 12
-      if (ref >>> 31) throw new Error('вложенный sidx не поддерживается')
+      if (ref >>> 31) throw new Error('nested sidx is not supported')
       const rsize = ref & 0x7fffffff
       segs.push([t / timescale, (t + dur) / timescale, off, off + rsize - 1])
       t += dur
@@ -114,7 +114,7 @@ async function readIndex(url, headers, filesize, ctx) {
     }
     return { init: Buffer.from(init), segs }
   }
-  throw new Error('в файле нет sidx: это не DASH-формат?')
+  throw new Error('no sidx box: not a DASH format?')
 }
 
 async function planRange(fmt, start, end, label, ctx) {
@@ -130,7 +130,7 @@ async function planRange(fmt, start, end, label, ctx) {
   }
   const { init, segs } = await readIndex(url, headers, filesize, ctx)
   const picked = segs.filter((s) => s[1] > start && s[0] < end)
-  if (!picked.length) throw new Error(`${label}: в этом отрезке ничего нет`)
+  if (!picked.length) throw new Error(`${label}: nothing in the requested range`)
   const a = picked[0][2]
   const b = picked.at(-1)[3]
   const plan = { fmt, url, headers, init, a, b, total: b - a + 1, t0: picked[0][0], t1: picked.at(-1)[1], label }
@@ -191,7 +191,7 @@ async function alignStart(src, dst, ctx) {
   if ((await streamStart(src, 'v:0', ctx)) - (await streamStart(src, 'a:0', ctx)) < 0.1) return false
   const x = Math.max(0, await firstVideoDts(src, ctx))
   const r = await tool(bins.FFMPEG, ['-y', '-hide_banner', '-loglevel', 'error', '-copyts', '-i', src, '-ss', x.toFixed(6), '-i', src, '-map', '0:v:0', '-map', '1:a:0', '-c', 'copy', '-shortest', '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', '-f', 'mp4', dst], ctx)
-  if (r.code !== 0) throw new Error('ffmpeg не смог выровнять звук')
+  if (r.code !== 0) throw new Error('ffmpeg failed (audio alignment)')
   return true
 }
 
@@ -210,7 +210,7 @@ function canFastSection(info, opt) {
 }
 
 function sectionName(info, from, to, ext) {
-  const tail = ` (${hms(from, '-')}–${Number.isFinite(to) ? hms(to, '-') : 'конец'})`
+  const tail = ` (${hms(from, '-')}–${Number.isFinite(to) ? hms(to, '-') : 'end'})`
   return `${safeName(info.title)} [${info.id}]${tail}.${ext}`
 }
 
@@ -224,18 +224,18 @@ function downloadSection({ info, opt, folder, from, to, onProgress, onLine }) {
     const end = Number.isFinite(to) ? to : Infinity
     const ext = audioOnly ? 'm4a' : 'mp4'
     const out = path.join(folder, sectionName(info, from, to, ext))
-    onLine?.(`[megadl] кусок ${hms(from)}–${Number.isFinite(to) ? hms(to) : 'конец'} → ${out}`)
+    onLine?.(`[megadl] trim ${hms(from)}–${Number.isFinite(to) ? hms(to) : 'end'} → ${out}`)
     await fs.mkdir(folder, { recursive: true })
     tmp = await fs.mkdtemp(path.join(folder, '.megadl-'))
     try {
-      onProgress({ label: 'чтение индекса', busy: true })
+      onProgress({ phase: 'index', busy: true })
       let plans
       if (audioOnly) {
-        plans = [await planRange(find(opt.audio.id), from, end, 'звук', ctx)]
+        plans = [await planRange(find(opt.audio.id), from, end, 'audio', ctx)]
       } else {
-        const v = await planRange(find(opt.video.id), from, end, 'видео', ctx)
+        const v = await planRange(find(opt.video.id), from, end, 'video', ctx)
         // Звук должен покрыть первый кадр видео — берём его по диапазону видео.
-        const a = await planRange(find(opt.audio.id), v.t0, v.t1, 'звук', ctx)
+        const a = await planRange(find(opt.audio.id), v.t0, v.t1, 'audio', ctx)
         plans = [v, a]
       }
       const total = plans.reduce((s, p) => s + p.total, 0)
@@ -253,11 +253,11 @@ function downloadSection({ info, opt, folder, from, to, onProgress, onLine }) {
           last = now
           const all = base + done
           const speed = all / Math.max((now - t0) / 1000, 0.1)
-          onProgress({ label: plans.length > 1 ? `${p.label} ${i + 1}/${plans.length}` : p.label, done: all, total, approx: false, speed, eta: (total - all) / speed })
+          onProgress({ phase: p.label, part: plans.length > 1 ? i + 1 : null, of: plans.length > 1 ? plans.length : null, done: all, total, approx: false, speed, eta: (total - all) / speed })
         })
         base += p.total
       }
-      onProgress({ label: 'склейка', busy: true })
+      onProgress({ phase: 'merge', busy: true })
       const mux = path.join(tmp, `mux.${ext}`)
       const args = ['-y', '-hide_banner', '-loglevel', 'error', '-copyts']
       for (const f of files) args.push('-i', f)
@@ -267,10 +267,10 @@ function downloadSection({ info, opt, folder, from, to, onProgress, onLine }) {
       // без него в конце куска висит стоп-кадр.
       args.push('-c', 'copy', ...(audioOnly ? [] : ['-shortest']), '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', mux)
       const r = await tool(bins.FFMPEG, args, ctx)
-      if (r.code !== 0) throw new Error('ffmpeg не смог склеить файл')
+      if (r.code !== 0) throw new Error('ffmpeg failed (mux)')
       const part = path.join(tmp, `part.${ext}`)
       if (!audioOnly) {
-        onProgress({ label: 'выравнивание звука', busy: true })
+        onProgress({ phase: 'align', busy: true })
         if (!(await alignStart(mux, part, ctx))) await fs.rename(mux, part)
       } else await fs.rename(mux, part)
       await fs.rm(out, { force: true })

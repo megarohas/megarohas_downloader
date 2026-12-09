@@ -13,6 +13,7 @@ const defaults = () => ({
   rule: 'tv-best',
   nightly: false,
   theme: 'dark',
+  lang: 'en',
 })
 
 let data = null

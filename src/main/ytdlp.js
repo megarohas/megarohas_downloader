@@ -22,42 +22,26 @@ async function cookieArgs(cookies) {
   return []
 }
 
-function cookieLabel(cookies) {
-  if (!cookies || cookies.mode === 'none') return null
-  if (cookies.mode === 'file') return 'файла cookies.txt'
-  return BROWSERS[cookies.browser] ?? cookies.browser
-}
-
-// Сырые строки stderr → одна понятная фраза.
+// Сырые строки stderr → код ошибки (+ сырой текст). Переводит интерфейс.
 function friendlyError(lines, cookies) {
   const text = lines.join('\n')
-  const first = (lines.find((l) => /^ERROR:/.test(l)) ?? lines.filter(Boolean).at(-1) ?? 'Неизвестная ошибка').replace(/^ERROR:\s*(\[[^\]]+\]\s*)?([\w-]{6,}:\s*)?/, '')
-  if (/Sign in to confirm your age|age[- ]restricted|inappropriate for some users/i.test(text)) {
-    return { kind: 'age', text: cookies && cookies.mode !== 'none' ? `Видео 18+, а куки из ${cookieLabel(cookies)} не подошли — войдите в YouTube в этом браузере` : 'Видео 18+, нужны куки — выберите браузер, где вы вошли в YouTube' }
-  }
-  if (/confirm you.?re not a bot|HTTP Error 429|Too Many Requests/i.test(text)) {
-    return { kind: 'bot', text: 'YouTube просит подтвердить, что вы не бот: выберите куки или подождите' }
-  }
+  const first = (lines.find((l) => /^ERROR:/.test(l)) ?? lines.filter(Boolean).at(-1) ?? 'Unknown error').replace(/^ERROR:\s*(\[[^\]]+\]\s*)?([\w-]{6,}:\s*)?/, '')
+  const source = !cookies || cookies.mode === 'none' ? null : cookies.mode === 'file' ? 'file' : cookies.browser
+  if (/Sign in to confirm your age|age[- ]restricted|inappropriate for some users/i.test(text)) return { kind: 'age', source, text: first }
+  if (/confirm you.?re not a bot|HTTP Error 429|Too Many Requests/i.test(text)) return { kind: 'bot', text: first }
   if (/cookie/i.test(text) && /(could not|failed to|unable to|cannot|permission|not permitted|decrypt|locked|no such file)/i.test(text)) {
-    const b = cookies?.browser
-    let hint = ''
-    if (b === 'safari') hint = ' Дайте приложению «Полный доступ к диску» (Настройки → Конфиденциальность и безопасность).'
-    else if (b === 'chrome' && process.platform === 'darwin') hint = ' Если macOS спросит доступ к «Chrome Safe Storage» — нажмите «Разрешить».'
-    else if (['chrome', 'edge', 'brave'].includes(b) && process.platform === 'win32') hint = ' Новые Chrome/Edge/Brave на Windows шифруют куки так, что yt-dlp их не читает: выберите Firefox или файл cookies.txt (расширение «Get cookies.txt LOCALLY»).'
-    else if (b === 'firefox' || b === 'chrome' || b === 'edge' || b === 'brave') hint = ' Закройте браузер и попробуйте ещё раз, или выберите файл cookies.txt.'
-    return { kind: 'cookies', text: `Не получилось прочитать куки из ${cookieLabel(cookies) ?? 'браузера'}.${hint}` }
+    return { kind: 'cookies', source, platform: process.platform, text: first }
   }
-  if (/Unsupported URL/i.test(text)) return { kind: 'url', text: 'Эту ссылку yt-dlp не понимает' }
-  if (/Video unavailable|This video is private|has been removed|not available/i.test(first)) return { kind: 'gone', text: first }
-  if (/Unable to download|HTTP Error|timed out|Connection|getaddrinfo|Network/i.test(text) && !/ERROR:/.test(text)) return { kind: 'net', text: 'Нет связи с сайтом' }
-  if (/No space left|ENOSPC/i.test(text)) return { kind: 'disk', text: 'На диске закончилось место' }
+  if (/Unsupported URL/i.test(text)) return { kind: 'url', text: first }
+  if (/No space left|ENOSPC/i.test(text)) return { kind: 'disk', text: first }
   return { kind: 'other', text: first.slice(0, 300) }
 }
 
 class JobError extends Error {
   constructor(info, canceled = false) {
-    super(info.text)
+    super(info.text ?? info.kind)
     this.kind = info.kind
+    this.info = info
     this.canceled = canceled
   }
 }
@@ -71,16 +55,16 @@ function probe(url, { cookies, playlist = false, onLine }) {
     await bins.waitIdle()
     const args = ['-J', '--flat-playlist', playlist ? '--yes-playlist' : '--no-playlist', '--no-warnings', '--playlist-items', '1:500', ...bins.common, ...(await cookieArgs(cookies)), '--', url]
     onLine?.(`$ yt-dlp ${args.join(' ')}`)
-    if (canceled) throw new JobError({ kind: 'canceled', text: 'Отменено' }, true)
+    if (canceled) throw new JobError({ kind: 'canceled' }, true)
     job = run(bins.ytdlp(), args, { env: bins.env, raw: 'stdout', onLine })
     const r = await job.done
-    if (canceled) throw new JobError({ kind: 'canceled', text: 'Отменено' }, true)
-    if (r.error) throw new JobError({ kind: 'other', text: `yt-dlp не запустился: ${r.error.message}` })
+    if (canceled) throw new JobError({ kind: 'canceled' }, true)
+    if (r.error) throw new JobError({ kind: 'spawn', text: r.error.message })
     if (r.code !== 0 || !r.stdout.trim()) throw new JobError(friendlyError(r.stderr, cookies))
     try {
       return JSON.parse(r.stdout)
     } catch {
-      throw new JobError({ kind: 'other', text: 'yt-dlp вернул непонятный ответ' })
+      throw new JobError({ kind: 'other', text: 'yt-dlp returned invalid JSON' })
     }
   })()
   return { promise, cancel: () => ((canceled = true), job?.kill()) }
@@ -109,9 +93,9 @@ function download({ url, opt, folder, cookies, infoJson, section, vid, onProgres
         onLine: (line, stream) => {
           if (line.startsWith('PROG ')) return tracker.prog(line)
           if (line.startsWith('FILE ')) file = line.slice(5).trim()
-          else if (/^\[Merger\]/.test(line)) tracker.phase('склейка')
-          else if (/^\[ExtractAudio\]/.test(line)) tracker.phase(opt.audioFormat === 'mp3' ? 'конвертация в mp3' : 'извлечение звука')
-          else if (/^\[(FixupM3u8|FixupM4a|FixupDuplicateMoov|FixupStretched|VideoRemuxer)\]/.test(line)) tracker.phase('доводка файла')
+          else if (/^\[Merger\]/.test(line)) tracker.phase('merge')
+          else if (/^\[ExtractAudio\]/.test(line)) tracker.phase(opt.audioFormat === 'mp3' ? 'convert-mp3' : 'extract-audio')
+          else if (/^\[(FixupM3u8|FixupM4a|FixupDuplicateMoov|FixupStretched|VideoRemuxer)\]/.test(line)) tracker.phase('fixup')
           onLine?.(line, stream)
         },
       })
@@ -121,14 +105,14 @@ function download({ url, opt, folder, cookies, infoJson, section, vid, onProgres
     let { r, file } = await attempt(true)
     // Ссылки из сохранённого JSON могли протухнуть — один повтор с обычной ссылкой.
     if (!canceled && r.code !== 0 && infoJson && /HTTP Error 403|Forbidden|expired/i.test(r.stderr.join('\n'))) {
-      onLine?.('[megadl] ссылки из сохранённого ответа не подошли, запрашиваю заново')
+      onLine?.('[megadl] cached format URLs rejected, re-extracting')
       ;({ r, file } = await attempt(false))
     }
     if (canceled) {
       await cleanup(folder, vid, before)
-      throw new JobError({ kind: 'canceled', text: 'Отменено' }, true)
+      throw new JobError({ kind: 'canceled' }, true)
     }
-    if (r.error) throw new JobError({ kind: 'other', text: `yt-dlp не запустился: ${r.error.message}` })
+    if (r.error) throw new JobError({ kind: 'spawn', text: r.error.message })
     if (r.code !== 0) throw new JobError(friendlyError(r.stderr, cookies))
     return { file, seconds: (Date.now() - started) / 1000 }
   })()
@@ -136,7 +120,7 @@ function download({ url, opt, folder, cookies, infoJson, section, vid, onProgres
 }
 
 function buildArgs({ url, opt, folder, section, useJson, infoJson }) {
-  const suffix = section ? ` (${hms(section.from, '-')}–${Number.isFinite(section.to) ? hms(section.to, '-') : 'конец'})` : ''
+  const suffix = section ? ` (${hms(section.from, '-')}–${Number.isFinite(section.to) ? hms(section.to, '-') : 'end'})` : ''
   const args = ['-f', opt.format]
   if (opt.kind === 'video') args.push('--merge-output-format', opt.container)
   if (opt.audioFormat === 'mp3') args.push('-x', '--audio-format', 'mp3', '--audio-quality', '0')
@@ -159,8 +143,8 @@ function buildArgs({ url, opt, folder, section, useJson, infoJson }) {
 // двумя файлами, по format_id в строке PROG видно, какой сейчас.
 function progressTracker(opt, onProgress) {
   const parts = []
-  if (opt.video?.id) parts.push({ id: opt.video.id, name: 'видео', bytes: opt.video.bytes })
-  if (opt.audio?.id && opt.kind === 'video') parts.push({ id: opt.audio.id, name: 'звук', bytes: opt.audio.bytes })
+  if (opt.video?.id) parts.push({ id: opt.video.id, name: 'video', bytes: opt.video.bytes })
+  if (opt.audio?.id && opt.kind === 'video') parts.push({ id: opt.audio.id, name: 'audio', bytes: opt.audio.bytes })
   const done = new Map()
   let current = null
   let phase = null
@@ -191,7 +175,9 @@ function progressTracker(opt, onProgress) {
         const doneAll = parts.reduce((s, x) => s + Math.min(done.get(x.id) ?? 0, x.bytes ?? Infinity), 0)
         const sp = num(speed)
         emit({
-          label: parts.length > 1 ? `${p.name} ${idx + 1}/${parts.length}` : p.name,
+          phase: p.name,
+          part: parts.length > 1 ? idx + 1 : null,
+          of: parts.length > 1 ? parts.length : null,
           done: doneAll,
           total: totalAll || null,
           approx: parts.some((x) => x.bytes == null) || approx,
@@ -200,13 +186,13 @@ function progressTracker(opt, onProgress) {
         }, d === t)
       } else {
         const sp = num(speed)
-        emit({ label: opt.kind === 'audio' ? 'звук' : 'загрузка', done: d, total: t, approx, speed: sp, eta: num(eta) }, d === t)
+        emit({ phase: opt.kind === 'audio' ? 'audio' : 'download', done: d, total: t, approx, speed: sp, eta: num(eta) }, d === t)
       }
     },
     phase(name) {
       if (phase === name) return
       phase = name
-      emit({ label: name, busy: true }, true)
+      emit({ phase: name, busy: true }, true)
     },
   }
 }

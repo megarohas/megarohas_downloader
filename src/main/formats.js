@@ -140,7 +140,7 @@ function audioOpts(m4a, info) {
   if (m4a) {
     out.push({ group: 'audio', kind: 'audio', audioFormat: 'm4a', format: String(m4a.format_id), container: 'm4a', bytes: sizeOf(m4a), exact: m4a.filesize != null, abr: m4a.abr, audio: { id: String(m4a.format_id), ext: 'm4a', bytes: sizeOf(m4a) } })
   } else {
-    out.push({ group: 'audio', kind: 'audio', audioFormat: 'best', format: 'ba/b', container: 'как есть', bytes: null, exact: false })
+    out.push({ group: 'audio', kind: 'audio', audioFormat: 'best', format: 'ba/b', container: 'original', bytes: null, exact: false })
   }
   out.push({ group: 'audio', kind: 'audio', audioFormat: 'mp3', format: 'bestaudio/best', container: 'mp3', bytes: null, exact: false, convert: true, duration: info.duration })
   return out
@@ -151,13 +151,13 @@ const groupRank = (g) => ({ tv: 0, small: 1, any: 2, audio: 3 })[g] ?? 9
 // Правила «для всех» (плейлист, «Скачать все»): выбирают вариант у видео,
 // для которого пользователь не выбрал вариант руками.
 const RULES = {
-  'tv-best': { label: 'Для ТВ — лучшее', group: 'tv', cap: Infinity },
-  'tv-1080': { label: 'Для ТВ — не выше 1080p', group: 'tv', cap: 1080 },
-  'tv-720': { label: 'Для ТВ — не выше 720p', group: 'tv', cap: 720 },
-  'tv-480': { label: 'Для ТВ — не выше 480p', group: 'tv', cap: 480 },
-  'small-1080': { label: 'Меньше размер — не выше 1080p', group: 'small', cap: 1080 },
-  'audio-m4a': { label: 'Только звук — m4a', audio: 'm4a' },
-  'audio-mp3': { label: 'Только звук — mp3', audio: 'mp3' },
+  'tv-best': { group: 'tv', cap: Infinity },
+  'tv-1080': { group: 'tv', cap: 1080 },
+  'tv-720': { group: 'tv', cap: 720 },
+  'tv-480': { group: 'tv', cap: 480 },
+  'small-1080': { group: 'small', cap: 1080 },
+  'audio-m4a': { audio: 'm4a' },
+  'audio-mp3': { audio: 'mp3' },
 }
 
 function pickByRule(opts, ruleKey) {

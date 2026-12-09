@@ -24,6 +24,13 @@ const { Queue } = require('./queue')
 const { BROWSERS } = require('./ytdlp')
 
 const queue = new Queue()
+
+// Системные диалоги — на языке интерфейса (по умолчанию английский).
+const DIALOG = {
+  en: { closeButtons: ['Close and cancel', 'Keep open'], closeMessage: 'Download in progress', closeDetail: 'Closing the window stops the download.', folder: 'Download folder', cookies: 'cookies.txt file', allFiles: 'All files' },
+  ru: { closeButtons: ['Закрыть и отменить', 'Не закрывать'], closeMessage: 'Идёт загрузка', closeDetail: 'Если закрыть окно, загрузка остановится.', folder: 'Папка для загрузок', cookies: 'Файл cookies.txt', allFiles: 'Все файлы' },
+}
+const tr = () => DIALOG[settings.get().lang] ?? DIALOG.en
 let win = null
 let ready = false
 const pending = [] // ссылки, пришедшие до готовности
@@ -127,11 +134,11 @@ function createWindow() {
     if (TEST || quitting || queue.activeCount() === 0 || process.platform === 'darwin') return
     const r = dialog.showMessageBoxSync(win, {
       type: 'question',
-      buttons: ['Закрыть и отменить', 'Не закрывать'],
+      buttons: tr().closeButtons,
       defaultId: 1,
       cancelId: 1,
-      message: 'Идёт загрузка',
-      detail: 'Если закрыть окно, загрузка остановится.',
+      message: tr().closeMessage,
+      detail: tr().closeDetail,
     })
     if (r === 1) e.preventDefault()
   })
@@ -169,7 +176,7 @@ function startUpdate(target) {
   p.then(() => send('ytdlp', ytState())).catch((e) => {
     bins.state.updating = false
     bins.state.error = true
-    bins.state.message = `Обновить не получилось: ${e.message}`
+    bins.state.msg = { code: 'failed', text: e.message }
     send('ytdlp', ytState())
   })
   return p
@@ -215,7 +222,7 @@ h('reveal', (id) => {
 h('openFolder', () => (TEST ? null : shell.openPath(settings.get().folder)))
 h('pickFolder', async () => {
   if (TEST && process.env.MEGADL_PICK_FOLDER) return settings.set({ folder: process.env.MEGADL_PICK_FOLDER })
-  const r = await dialog.showOpenDialog(win, { title: 'Папка для загрузок', defaultPath: settings.get().folder, properties: ['openDirectory', 'createDirectory'] })
+  const r = await dialog.showOpenDialog(win, { title: tr().folder, defaultPath: settings.get().folder, properties: ['openDirectory', 'createDirectory'] })
   if (!r.canceled && r.filePaths[0]) return settings.set({ folder: r.filePaths[0] })
   return settings.get()
 })
@@ -224,10 +231,11 @@ h('setCookies', (c) => {
   return settings.set({ cookies: { mode: 'none' } })
 })
 h('pickCookieFile', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'Файл cookies.txt', properties: ['openFile'], filters: [{ name: 'cookies.txt', extensions: ['txt'] }, { name: 'Все файлы', extensions: ['*'] }] })
+  const r = await dialog.showOpenDialog(win, { title: tr().cookies, properties: ['openFile'], filters: [{ name: 'cookies.txt', extensions: ['txt'] }, { name: tr().allFiles, extensions: ['*'] }] })
   if (!r.canceled && r.filePaths[0]) return settings.set({ cookies: { mode: 'file', file: r.filePaths[0] } })
   return settings.get()
 })
+h('setLang', (l) => settings.set({ lang: l === 'ru' ? 'ru' : 'en' }))
 h('setTheme', (t) => {
   nativeTheme.themeSource = t === 'light' ? 'light' : 'dark'
   return settings.set({ theme: t === 'light' ? 'light' : 'dark' })
@@ -306,7 +314,7 @@ function enableShareOnce() {
       if (err || !String(out).includes(SHARE_ID)) return
       execFile('pluginkit', ['-e', 'use', '-i', SHARE_ID], (e) => {
         if (!e) settings.set({ shareEnabled: true })
-        queue.log(null, `[megadl] расширение «Поделиться»: ${e ? `не включилось (${e.message})` : 'включено'}`)
+        queue.log(null, `[megadl] share extension: ${e ? `not enabled (${e.message})` : 'enabled'}`)
       })
     })
   }, 6000)

@@ -1,0 +1,106 @@
+{
+  "name": "megarohas_downloader",
+  "productName": "Mega Downloader",
+  "version": "0.1.0",
+  "description": "Качалка видео на yt-dlp для macOS и Windows",
+  "author": "megarohas",
+  "license": "MIT",
+  "private": true,
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "fetch:bin": "node scripts/fetch-binaries.mjs",
+    "build:share": "node scripts/build-share.mjs",
+    "icon": "electron scripts/make-icon.mjs",
+    "dist:mac": "node scripts/build-share.mjs && electron-builder --mac dir --arm64 --x64 && node scripts/make-dmg.mjs",
+    "dist:win": "electron-builder --win nsis portable --x64",
+    "test:ui": "node test/ui.mjs"
+  },
+  "devDependencies": {
+    "electron": "^45.6.2",
+    "electron-builder": "^26.18.0",
+    "playwright-core": "^1.65.2"
+  },
+  "dependencies": {
+    "htm": "^3.1.1"
+  },
+  "build": {
+    "appId": "com.megarohas.megadownloader",
+    "productName": "Mega Downloader",
+    "copyright": "© 2026 megarohas",
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "files": [
+      "src/**",
+      "package.json"
+    ],
+    "protocols": [
+      {
+        "name": "Mega Downloader",
+        "schemes": [
+          "megadl"
+        ]
+      }
+    ],
+    "afterPack": "scripts/after-pack.cjs",
+    "mac": {
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.video",
+      "icon": "build/icon.png",
+      "identity": null,
+      "hardenedRuntime": false,
+      "minimumSystemVersion": "13.0",
+      "extraResources": [
+        {
+          "from": "build/bin/darwin-${arch}",
+          "to": "bin"
+        }
+      ]
+    },
+    "dmg": {
+      "artifactName": "${productName}-${version}-${arch}.${ext}"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "extraResources": [
+        {
+          "from": "build/bin/win32-x64",
+          "to": "bin"
+        }
+      ]
+    },
+    "nsis": {
+      "artifactName": "${productName}-Setup-${version}.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false
+    },
+    "portable": {
+      "artifactName": "${productName}-${version}-portable.${ext}"
+    }
+  }
+}

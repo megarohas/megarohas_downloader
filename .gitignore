@@ -1,0 +1,7 @@
+node_modules/
+dist/
+build/bin/
+build/share/
+test-out/
+*.log
+.DS_Store

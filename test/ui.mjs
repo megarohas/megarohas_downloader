@@ -2,7 +2,7 @@
 //   node test/ui.mjs short|options URL|section URL FROM TO|cancel URL|playlist URL|share URL
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -219,6 +219,24 @@ try {
       log(' итог:', st, f ? `${f.split('/').pop()} :: ${probe(f).replace(/\n/g, ' ; ')}` : (await c.innerText()).replace(/\n/g, ' | '))
       if (st === 'error') log('   лог:\n' + (await dumpLog(id)).split('\n').filter((l) => /ERROR|WARNING|megadl/.test(l)).join('\n'))
     }
+  }
+  if (mode === 'bot') {
+    // Поддельный yt-dlp всегда отвечает «подтвердите, что вы не бот» (UD с подготовленной папкой).
+    const calls = () => (existsSync(process.env.FAKE_LOG) ? readFileSync(process.env.FAKE_LOG, 'utf8').trim().split('\n').filter(Boolean).length : 0)
+    await page.fill('#url', 'https://youtu.be/aaaaaaaaaaa https://youtu.be/bbbbbbbbbbb https://youtu.be/ccccccccccc')
+    await page.press('#url', 'Enter')
+    await page.waitForSelector('.notice', { timeout: 30000 })
+    await page.waitForTimeout(6000)
+    log('баннер:', await page.locator('.notice').innerText())
+    log('вызовов yt-dlp после «Найти»:', calls(), '| состояния:', await page.locator('.card').evaluateAll((e) => e.map((x) => x.dataset.state)))
+    await page.click('.toolbar button:has-text("Скачать все")')
+    await page.waitForTimeout(8000)
+    log('после «Скачать все»: вызовов', calls(), '| состояния:', await page.locator('.card').evaluateAll((e) => e.map((x) => x.dataset.state)))
+    log('баннер:', await page.locator('.notice').innerText())
+    await shot('bot')
+    await page.click('.notice button:has-text("Продолжить")')
+    await page.waitForTimeout(8000)
+    log('после «Продолжить»: вызовов', calls())
   }
 } finally {
   await app.close()

@@ -1,7 +1,7 @@
 {
   "name": "megarohas_downloader",
   "productName": "Mega Downloader",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Качалка видео на yt-dlp для macOS и Windows",
   "author": "megarohas",
   "license": "MIT",

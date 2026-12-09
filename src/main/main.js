@@ -237,6 +237,27 @@ h('setNightly', (on) => {
   settings.set({ nightly: !!on })
   return startUpdate(on ? 'nightly' : 'stable').then(() => ytState())
 })
+// Плашка про Safari: реально ли приложение может читать куки Safari
+// (нужен «Полный доступ к диску»). 'ok' | 'denied' | 'missing' | null (не macOS).
+h('safariAccess', async () => {
+  if (process.platform !== 'darwin') return null
+  const home = app.getPath('home')
+  const files = [
+    path.join(home, 'Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies'),
+    path.join(home, 'Library/Cookies/Cookies.binarycookies'),
+  ]
+  let denied = false
+  for (const f of files) {
+    try {
+      const fh = await fs.promises.open(f, 'r')
+      await fh.close()
+      return 'ok'
+    } catch (e) {
+      if (e.code === 'EPERM' || e.code === 'EACCES') denied = true
+    }
+  }
+  return denied ? 'denied' : 'missing'
+})
 h('openPrivacy', () => {
   if (process.platform === 'darwin') shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles')
 })

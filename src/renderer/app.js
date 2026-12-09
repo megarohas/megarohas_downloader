@@ -400,6 +400,17 @@ function Footer({ settings, setSettings, yt, info, logOpen, onLog }) {
   const c = settings.cookies ?? { mode: 'none' }
   const cookieValue = c.mode === 'browser' ? c.browser : c.mode === 'file' ? 'file' : 'none'
   const browsers = Object.entries(info.browsers).filter(([k]) => k !== 'safari' || info.platform === 'darwin')
+  // Доступ к кукам Safari проверяем по-настоящему: при выборе Safari и каждый раз,
+  // когда окно снова в фокусе (вернулись из Системных настроек).
+  const isSafari = c.mode === 'browser' && c.browser === 'safari'
+  const [safari, setSafari] = useState(null)
+  useEffect(() => {
+    if (!isSafari) return setSafari(null)
+    const check = () => api.call('safariAccess').then(setSafari)
+    check()
+    window.addEventListener('focus', check)
+    return () => window.removeEventListener('focus', check)
+  }, [isSafari])
   const onCookies = async (e) => {
     const v = e.target.value
     if (v === 'file') {
@@ -408,8 +419,12 @@ function Footer({ settings, setSettings, yt, info, logOpen, onLog }) {
     } else setSettings(await api.call('setCookies', v === 'none' ? { mode: 'none' } : { mode: 'browser', browser: v }))
   }
   let hint = null
-  if (c.mode === 'browser' && c.browser === 'safari') {
+  if (isSafari && safari === 'denied') {
     hint = html`<span>Safari: приложению нужен «Полный доступ к диску».</span><button class="btn small" onClick=${() => api.call('openPrivacy')}>Открыть настройки</button>`
+  } else if (isSafari && safari === 'ok') {
+    hint = html`<span class="ok-hint">✓ Куки Safari доступны</span>`
+  } else if (isSafari && safari === 'missing') {
+    hint = html`<span>Safari: файл с куками не найден — войдите в YouTube в Safari.</span>`
   } else if (c.mode === 'browser' && c.browser === 'chrome' && info.platform === 'darwin') {
     hint = html`<span>Chrome: если macOS спросит доступ к «Chrome Safe Storage» — нажмите «Разрешить».</span>`
   } else if (c.mode === 'browser' && ['chrome', 'edge', 'brave'].includes(c.browser) && info.platform === 'win32') {

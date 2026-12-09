@@ -265,6 +265,14 @@ try {
       log('скачивание:', st3, st3 === 'done' ? probe((await page.evaluate((id) => window.api.call('reveal', id), id)).revealed) : await card.innerText())
     }
   }
+  if (mode === 'cookiehint') {
+    for (const b of ['safari', 'firefox', 'none']) {
+      await page.locator('select.cookies').selectOption(b)
+      await page.waitForTimeout(600)
+      log(`куки ${b}:`, (await page.locator('.cookie-hint').innerText().catch(() => '— плашки нет')).replace(/\n/g, ' '))
+    }
+    log('проверка доступа напрямую:', await page.evaluate(() => window.api.call('safariAccess')))
+  }
 } finally {
   await app.close()
 }

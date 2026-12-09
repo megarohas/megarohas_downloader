@@ -1,7 +1,7 @@
 'use strict'
 const { contextBridge, ipcRenderer } = require('electron')
 
-const CALLS = new Set(['init', 'add', 'addPlaylist', 'open', 'refresh', 'choose', 'section', 'download', 'downloadAll', 'cancel', 'remove', 'removeGroup', 'clearDone', 'setRule', 'getLog', 'reveal', 'openFolder', 'pickFolder', 'setCookies', 'pickCookieFile', 'setTheme', 'updateYtdlp', 'setNightly', 'openPrivacy', 'openExternal', 'resume'])
+const CALLS = new Set(['init', 'add', 'addPlaylist', 'open', 'refresh', 'choose', 'section', 'download', 'downloadAll', 'cancel', 'remove', 'removeGroup', 'clearDone', 'setRule', 'getLog', 'reveal', 'openFolder', 'pickFolder', 'setCookies', 'pickCookieFile', 'setTheme', 'updateYtdlp', 'setNightly', 'openPrivacy', 'openExternal', 'resume', 'safariAccess'])
 const EVENTS = new Set(['item', 'order', 'log', 'ytdlp', 'shared', 'notice'])
 
 contextBridge.exposeInMainWorld('api', {

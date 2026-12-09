@@ -191,6 +191,7 @@ select.sel.small { height: 26px; font-size: 12.5px; }
 .chk-inline { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); cursor: pointer; }
 .chk-inline input { accent-color: var(--accent); margin: 0; }
 .cookie-hint { font-size: 12px; color: var(--warn); display: flex; gap: 8px; align-items: center; }
+.cookie-hint .ok-hint { color: var(--ok); }
 
 /* --- лог --- */
 .log {

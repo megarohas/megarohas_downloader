@@ -12,6 +12,9 @@ const codecOf = (vc = '') =>
 const sizeOf = (f) => f.filesize ?? f.filesize_approx ?? null
 // «p» — по меньшей стороне кадра: вертикальное видео 1080×1920 — это 1080p, а не 1920p.
 const resOf = (f) => (f.width && f.height ? Math.min(f.width, f.height) : f.height ?? null)
+// Вертикальное видео подписываем реальными размерами: у шортсов H.264 — 608×1080,
+// а AV1 — 1080×1920, и «1080p» у обоих сбивало бы с толку.
+const dimsOf = (f) => (f.width && f.height && f.height > f.width ? `${f.width}×${f.height}` : null)
 const has = (c) => !!c && c !== 'none'
 
 function bestAudio(list) {
@@ -41,6 +44,7 @@ function dashOptions(info) {
       kind: 'video',
       codec,
       height: resOf(v),
+      dims: dimsOf(v),
       fps: Math.round(v.fps ?? 30),
       tbr: v.tbr ?? 0,
       format: `${v.format_id}+${a.format_id}`,
@@ -69,6 +73,7 @@ function hlsOptions(info) {
       kind: 'video',
       codec,
       height: resOf(f),
+      dims: dimsOf(f),
       fps: Math.round(f.fps ?? 30),
       tbr: f.tbr ?? 0,
       format: String(f.format_id),
@@ -101,6 +106,7 @@ function genericOptions(info) {
       kind: 'video',
       codec,
       height: resOf(f),
+      dims: dimsOf(f),
       fps: f.fps ? Math.round(f.fps) : null,
       tbr: f.tbr ?? 0,
       format: a ? `${f.format_id}+${a.format_id}` : muxed ? String(f.format_id) : `${f.format_id}+ba`,

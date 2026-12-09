@@ -157,6 +157,7 @@ queue.on('log', (entry) => {
 })
 queue.on('item', (it) => send('item', it))
 queue.on('order', (order) => send('order', order))
+queue.on('notice', (n) => send('notice', n))
 
 function ytState() {
   return { ...bins.state, nightly: !!settings.get().nightly }
@@ -199,6 +200,7 @@ h('cancel', (id) => queue.cancel(id))
 h('remove', (id) => queue.remove(id))
 h('removeGroup', (g) => queue.removeGroup(g))
 h('clearDone', () => queue.clearDone())
+h('resume', () => queue.resume())
 h('setRule', (g, r) => queue.setRule(g, r))
 h('getLog', (id) => queue.getLog(id))
 h('reveal', (id) => {

@@ -40,7 +40,7 @@ function optLabel(o) {
     return ['m4a', o.abr ? `${Math.round(o.abr)} кбит/с` : null].filter(Boolean).join(' · ')
   }
   if (o.best) return `Лучшее качество (авто) · ${o.container}`
-  return [`${o.height}p${o.fps ? ` ${o.fps} fps` : ''}`, o.codec, o.container].filter(Boolean).join(' · ')
+  return [`${o.dims ?? `${o.height}p`}${o.fps ? ` ${o.fps} fps` : ''}`, o.codec, o.container].filter(Boolean).join(' · ')
 }
 
 const fullLabel = (o) => [o.kind === 'audio' ? `Только звук · ${optLabel(o)}` : optLabel(o), sizeLabel(o)].filter(Boolean).join(' · ')
@@ -77,6 +77,7 @@ function App() {
   const [collapsed, setCollapsed] = useState(() => new Set())
   const [log, setLog] = useState(null) // { id } когда открыт
   const [toast, setToast] = useState(null)
+  const [notice, setNotice] = useState(null)
   const orderRef = useRef(order)
   orderRef.current = order
 
@@ -100,6 +101,7 @@ function App() {
         })
       }),
       api.on('ytdlp', setYt),
+      api.on('notice', (n) => setNotice(n)),
       api.on('shared', (ids) => {
         if (orderRef.current.length <= ids.length) setOpenId(ids[0])
         flash(ids.length > 1 ? `Добавлено из «Поделиться»: ${ids.length}` : 'Видео добавлено из «Поделиться»')
@@ -168,6 +170,9 @@ function App() {
       ${counts.can > 1 && html`<button class="btn small primary" onClick=${() => api.call('downloadAll', null)}>Скачать все (${counts.can})</button>`}
       ${counts.done > 0 && html`<button class="btn small" onClick=${() => api.call('clearDone')}>Убрать готовые</button>`}
     </div>`}
+    ${notice && html`<div class="notice"><span>${notice.text}</span>
+      ${notice.resume && html`<button class="btn small" onClick=${() => { api.call('resume'); setNotice(null) }}>Продолжить</button>`}
+      <button class="btn small ghost" onClick=${() => setNotice(null)}>Скрыть</button></div>`}
     <div class="list">
       ${list.length === 0
         ? html`<div class="empty">

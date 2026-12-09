@@ -14,7 +14,7 @@ const sec = require('./section')
 const settings = require('./settings')
 const { parseUrl, extractUrls } = require('./urls')
 
-const GAP_MS = 1500 // минимум между запросами к YouTube
+const GAP_MS = 2500 // минимум между запросами к YouTube
 const FRESH_MS = 60 * 60 * 1000 // ответ -J годится для скачивания без повторного запроса
 const KEEP_JSON_MS = 2 * 60 * 60 * 1000
 const QUEUE_FILE = () => path.join(app.getPath('userData'), 'queue.json')
@@ -270,6 +270,7 @@ class Queue extends EventEmitter {
             it.state = 'error'
             it.error = { kind: e.kind ?? 'other', text: e.message }
             this.log(id, `[megadl] ошибка: ${e.message}`)
+            if (e.kind === 'bot' && prevState !== 'downloading') this.pauseForBot()
           }
           this.touch(it)
         }
@@ -368,6 +369,39 @@ class Queue extends EventEmitter {
       if (groupId === '*' ? !it.group || !this.rules[it.group.id] : it.group?.id === groupId) this.touch(it, false)
     }
     this.save()
+  }
+
+  // YouTube попросил подтвердить, что мы не бот: остальные запросы только
+  // усугубят. Ставим очереди на паузу и ждём решения пользователя
+  // (выбрать куки или подождать и нажать «Продолжить»).
+  pauseForBot() {
+    const held = []
+    for (const id of this.dlQueue) {
+      const it = this.items.get(id)
+      if (!it) continue
+      it.state = it.opts ? 'ready' : 'new'
+      it.note = 'Очередь на паузе'
+      held.push(id)
+      this.touch(it, false)
+    }
+    this.dlQueue = []
+    this.infoQueue = []
+    this.held = [...new Set([...(this.held ?? []), ...held])]
+    this.save()
+    this.emit('notice', {
+      kind: 'bot',
+      text: `YouTube просит подтвердить, что вы не бот. Очередь на паузе${held.length ? ` (${held.length} ждут)` : ''}: выберите куки внизу или подождите несколько минут и нажмите «Продолжить».`,
+      resume: held.length > 0,
+    })
+  }
+
+  resume() {
+    const held = this.held ?? []
+    this.held = []
+    for (const id of held) {
+      const it = this.items.get(id)
+      if (it && ['new', 'ready', 'error'].includes(it.state)) this.download(id)
+    }
   }
 
   // ---------- загрузки ----------
@@ -495,6 +529,10 @@ class Queue extends EventEmitter {
         it.state = 'error'
         it.error = { kind: e.kind ?? 'other', text: e.message }
         this.log(id, `[megadl] ошибка: ${e.message}`)
+        if (e.kind === 'bot') {
+          this.held = [...new Set([...(this.held ?? []), id])]
+          this.pauseForBot()
+        }
       }
     } finally {
       this.jobs.delete(id)

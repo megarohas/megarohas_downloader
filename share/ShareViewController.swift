@@ -1,4 +1,4 @@
-// Расширение «Поделиться» → Mega Downloader.
+// Расширение «Поделиться» → Megarohas Downloader.
 // Берёт ссылку страницы (Safari шарит URL) и передаёт её приложению через
 // megadl://add?url=… Приложение открывается в фоне (activates = false):
 // можно дальше ходить по YouTube и накидывать видео в очередь.
@@ -8,10 +8,10 @@ import UniformTypeIdentifiers
 
 enum L10n {
     static let ru = Locale.preferredLanguages.first?.hasPrefix("ru") ?? false
-    static let adding = ru ? "Добавляю в Mega Downloader…" : "Adding to Mega Downloader…"
-    static let added = ru ? "✓ Добавлено в Mega Downloader" : "✓ Added to Mega Downloader"
+    static let adding = ru ? "Добавляю в Megarohas Downloader…" : "Adding to Megarohas Downloader…"
+    static let added = ru ? "✓ Добавлено в Megarohas Downloader" : "✓ Added to Megarohas Downloader"
     static let noLink = ru ? "На странице нет ссылки" : "No link on this page"
-    static let noApp = ru ? "Mega Downloader не найден" : "Mega Downloader not found"
+    static let noApp = ru ? "Megarohas Downloader не найден" : "Megarohas Downloader not found"
 }
 
 enum ShareLink {

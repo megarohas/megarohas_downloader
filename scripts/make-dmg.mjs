@@ -1,4 +1,4 @@
-// Упаковывает dist/mac*/Mega Downloader.app в DMG с ярлыком «Программы».
+// Упаковывает dist/mac*/Megarohas Downloader.app в DMG с ярлыком «Программы».
 // dmgbuild/hdiutil из electron-builder на macOS 27 падают «Resource busy»,
 // пока система сканирует вложенные бинарники, поэтому — `diskutil image create from`
 // (с откатом на hdiutil). Имя: ${productName}-${version}-${arch}.dmg.

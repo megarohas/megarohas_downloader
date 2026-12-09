@@ -1,7 +1,7 @@
 // Строки интерфейса. Английский — по умолчанию, русский — по выбору в статус-баре.
 
 const en = {
-  brand: 'Mega Downloader',
+  brand: 'Megarohas Downloader',
   urlPlaceholder: 'Video, playlist or channel URL',
   fetch: 'Fetch',
   badUrl: 'Not a valid URL',
@@ -120,7 +120,7 @@ const en = {
 }
 
 const ru = {
-  brand: 'Mega Downloader',
+  brand: 'Megarohas Downloader',
   urlPlaceholder: 'Ссылка на видео, плейлист или канал',
   fetch: 'Найти',
   badUrl: 'Некорректная ссылка',

@@ -8,7 +8,7 @@ const fs = require('node:fs')
 if (process.env.MEGADL_USERDATA) app.setPath('userData', process.env.MEGADL_USERDATA)
 const TEST = process.env.MEGADL_TEST === '1'
 const SCHEME = 'megadl'
-const SHARE_ID = 'com.megarohas.megadownloader.share'
+const SHARE_ID = 'com.megarohas.downloader.share'
 
 // --register: запуск без окна и без Dock — macOS регистрирует вложенное
 // расширение «Поделиться» только при запуске самого приложения.
@@ -104,7 +104,7 @@ function createWindow() {
     minWidth: 720,
     minHeight: 520,
     show: false,
-    title: 'Mega Downloader',
+    title: 'Megarohas Downloader',
     backgroundColor: s.theme === 'light' ? '#f5f6f8' : '#141518',
     webPreferences: {
       preload: path.join(__dirname, '../preload.js'),
@@ -305,7 +305,7 @@ app.whenReady().then(async () => {
   enableShareOnce()
 })
 
-// Один раз включаем пункт «Mega Downloader» в меню «Поделиться». Если потом
+// Один раз включаем пункт «Megarohas Downloader» в меню «Поделиться». Если потом
 // пользователь выключит его в настройках — не трогаем.
 function enableShareOnce() {
   if (process.platform !== 'darwin' || !app.isPackaged || TEST || settings.get().shareEnabled) return

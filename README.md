@@ -1,4 +1,4 @@
-# Mega Downloader
+# Megarohas Downloader
 
 [Русская версия](README.ru.md)
 
@@ -16,7 +16,7 @@ The interface is in English by default; Russian is available (EN/RU in the statu
   - Size = video + audio. `≈` means YouTube reported an estimate. Portrait videos show the actual frame size (e.g. `608×1080`).
 - **Trim.** `h:mm:ss` from/to, empty end = until the end. For H.264 / AAC · MP4 and M4A the app reads the DASH segment index (`sidx`) and downloads only the bytes of the required segments, then remuxes with `ffmpeg -c copy` — fast even in the middle of a multi-hour stream (1 min of 1080p60 from hour 4 of an 8-hour stream: 12 s). Cuts land on segment boundaries; audio is aligned to the first video frame and trimmed to the video end. Other formats fall back to `yt-dlp --download-sections` (slow on long videos).
 - **Queue and playlists.** A playlist or channel URL expands into individual items, each with its own format. The playlist header has **Apply to all** (a rule for items without a manual choice, e.g. `H.264 — ≤1080p`, `Audio — M4A`) and **Download all**. A video URL with `list=` gets an **Add entire playlist** action. The queue persists across launches.
-- **Share from Safari (macOS).** Share → **Mega Downloader** adds the page to the queue; the app opens in the background without taking focus.
+- **Share from Safari (macOS).** Share → **Megarohas Downloader** adds the page to the queue; the app opens in the background without taking focus.
 - **Download:** progress, downloaded/total, speed, ETA, phase (`Video 1/2`, `Audio 2/2`, `Merging`). **Cancel** kills the yt-dlp/ffmpeg process tree and removes partial files. **Show in Finder/Explorer** at the end.
 - **Errors** are mapped to short messages; raw yt-dlp/ffmpeg output is in **Log**.
 - Dark (default) and light themes. Folder, cookie source, language and theme are remembered.
@@ -25,28 +25,28 @@ The interface is in English by default; Russian is available (EN/RU in the statu
 
 ### macOS
 
-Open `Mega Downloader-<version>-arm64.dmg` (Apple Silicon) or `…-x64.dmg` (Intel) and drag the app to Applications.
+Open `Megarohas Downloader-<version>-arm64.dmg` (Apple Silicon) or `…-x64.dmg` (Intel) and drag the app to Applications.
 
 The app is not signed with an Apple certificate:
 
 - **"cannot be opened":** System Settings → Privacy & Security → **Open Anyway**.
 - **"is damaged":**
   ```bash
-  xattr -dr com.apple.quarantine "/Applications/Mega Downloader.app"
+  xattr -dr com.apple.quarantine "/Applications/Megarohas Downloader.app"
   ```
 - **does not start at all:** ad-hoc sign it
   ```bash
-  codesign --force --deep -s - "/Applications/Mega Downloader.app"
+  codesign --force --deep -s - "/Applications/Megarohas Downloader.app"
   ```
 
 The first launch takes ~15 s: yt-dlp is copied to the app data folder and macOS scans its files once. After that each call takes a fraction of a second.
 
-**Share menu.** macOS registers the extension on the first launch of the app; the app enables it. If it is missing: Share → Edit Extensions… (or System Settings → General → Login Items & Extensions → Sharing) → enable Mega Downloader.
+**Share menu.** macOS registers the extension on the first launch of the app; the app enables it. If it is missing: Share → Edit Extensions… (or System Settings → General → Login Items & Extensions → Sharing) → enable Megarohas Downloader.
 
 ### Windows
 
-- `Mega Downloader-Setup-<version>.exe` — installer (install location selectable).
-- `Mega Downloader-<version>-portable.exe` — no installation.
+- `Megarohas Downloader-Setup-<version>.exe` — installer (install location selectable).
+- `Megarohas Downloader-<version>-portable.exe` — no installation.
 
 SmartScreen: **More info** → **Run anyway**.
 
@@ -70,8 +70,8 @@ Required for age-restricted videos and sometimes for YouTube's bot check (common
 
 App data (settings, queue, yt-dlp copy):
 
-- macOS: `~/Library/Application Support/Mega Downloader/`
-- Windows: `%APPDATA%\Mega Downloader\`
+- macOS: `~/Library/Application Support/Megarohas Downloader/`
+- Windows: `%APPDATA%\Megarohas Downloader\`
 
 Deleting the `bin` folder there makes the app restore the bundled yt-dlp on the next launch.
 
@@ -91,8 +91,8 @@ Node.js 20+; Command Line Tools (`swiftc`) for the Share extension.
 npm install
 npm run fetch:bin        # yt-dlp, ffmpeg, ffprobe, Deno for darwin-arm64, darwin-x64, win32-x64 → build/bin/
 npm start
-npm run dist:mac         # dist/Mega Downloader-<version>-arm64.dmg and -x64.dmg
-npm run dist:win         # dist/Mega Downloader-Setup-<version>.exe and -<version>-portable.exe (no Wine needed)
+npm run dist:mac         # dist/Megarohas Downloader-<version>-arm64.dmg and -x64.dmg
+npm run dist:win         # dist/Megarohas Downloader-Setup-<version>.exe and -<version>-portable.exe (no Wine needed)
 ```
 
 Bump the version before every build: `npm version patch --no-git-tag-version`.

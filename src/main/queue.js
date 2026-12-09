@@ -66,13 +66,16 @@ class Queue extends EventEmitter {
       const data = JSON.parse(fs.readFileSync(QUEUE_FILE(), 'utf8'))
       this.seq = data.seq ?? 0
       this.rules = data.rules ?? {}
+      // MEGADL_DEMO=1 — скриншоты для README: очередь показывается как есть, без сети.
+      const demo = process.env.MEGADL_DEMO === '1'
       for (const it of data.items ?? []) {
-        it.progress = null
-        if (ACTIVE.has(it.state)) it.state = it.opts ? 'ready' : 'new'
+        if (!demo) it.progress = null
+        if (!demo && ACTIVE.has(it.state)) it.state = it.opts ? 'ready' : 'new'
         this.items.set(it.id, it)
         this.order.push(it.id)
       }
     } catch {}
+    if (process.env.MEGADL_DEMO === '1') return
     // Одиночные видео без сведений (например, присланные из Safari, пока
     // приложение было закрыто) — подгружаем по очереди.
     for (const id of this.order) {

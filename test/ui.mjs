@@ -141,7 +141,7 @@ try {
     log('процессы yt-dlp/ffmpeg/deno после отмены:', ps.join('; ') || 'нет')
   }
   if (mode === 'share') {
-    // Как будто в Safari дважды нажали «Поделиться» → Mega Downloader и один раз повторили.
+    // Как будто в Safari дважды нажали «Поделиться» → Megarohas Downloader и один раз повторили.
     const share = (u) => app.evaluate(({ app }, u) => app.emit('open-url', { preventDefault() {} }, `megadl://add?url=${encodeURIComponent(u)}`), u)
     await share('https://www.youtube.com/watch?v=jNQXAC9IVRw&list=PLabc_123&t=42s')
     await page.waitForSelector('.toast')

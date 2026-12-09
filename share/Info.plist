@@ -11,13 +11,13 @@
 		<string>MacOSX</string>
 	</array>
 	<key>CFBundleIdentifier</key>
-	<string>com.megarohas.megadownloader.share</string>
+	<string>com.megarohas.downloader.share</string>
 	<key>CFBundleName</key>
-	<string>MegaDownloaderShare</string>
+	<string>MegarohasDownloaderShare</string>
 	<key>CFBundleDisplayName</key>
-	<string>Mega Downloader</string>
+	<string>Megarohas Downloader</string>
 	<key>CFBundleExecutable</key>
-	<string>MegaDownloaderShare</string>
+	<string>MegarohasDownloaderShare</string>
 	<key>CFBundlePackageType</key>
 	<string>XPC!</string>
 	<key>CFBundleShortVersionString</key>

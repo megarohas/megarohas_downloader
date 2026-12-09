@@ -11,10 +11,10 @@ exports.default = async function afterPack(context) {
   if (context.electronPlatformName !== 'darwin') return
   const root = context.packager.projectDir
   const app = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`)
-  const src = path.join(root, 'build/share/MegaDownloaderShare.appex')
-  if (!fs.existsSync(src)) throw new Error('нет build/share/MegaDownloaderShare.appex — сначала npm run build:share')
+  const src = path.join(root, 'build/share/MegarohasDownloaderShare.appex')
+  if (!fs.existsSync(src)) throw new Error('нет build/share/MegarohasDownloaderShare.appex — сначала npm run build:share')
   const plugins = path.join(app, 'Contents/PlugIns')
-  const appex = path.join(plugins, 'MegaDownloaderShare.appex')
+  const appex = path.join(plugins, 'MegarohasDownloaderShare.appex')
   fs.mkdirSync(plugins, { recursive: true })
   fs.rmSync(appex, { recursive: true, force: true })
   execFileSync('ditto', [src, appex])

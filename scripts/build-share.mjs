@@ -1,4 +1,4 @@
-// Собирает расширение «Поделиться» (universal arm64 + x86_64) в build/share/MegaDownloaderShare.appex.
+// Собирает расширение «Поделиться» (universal arm64 + x86_64) в build/share/MegarohasDownloaderShare.appex.
 // Нужен только swiftc из Command Line Tools. Вкладывается в .app и подписывается в scripts/after-pack.cjs.
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -6,7 +6,7 @@ import { join } from 'node:path'
 
 const root = join(import.meta.dirname, '..')
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
-const NAME = 'MegaDownloaderShare'
+const NAME = 'MegarohasDownloaderShare'
 const appex = join(root, 'build/share', `${NAME}.appex`)
 const tmp = join(root, 'build/share/obj')
 rmSync(join(root, 'build/share'), { recursive: true, force: true })

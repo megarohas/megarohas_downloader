@@ -238,6 +238,33 @@ try {
     await page.waitForTimeout(8000)
     log('после «Продолжить»: вызовов', calls())
   }
+  if (mode === 'age') {
+    // 18+: сначала без кук, потом с куками из браузера args[1] (по умолчанию safari).
+    const [url, browser = 'safari'] = args
+    await page.click('.pick-folder')
+    await page.fill('#url', url)
+    await page.press('#url', 'Enter')
+    const card = page.locator('.card').last()
+    const st = await waitState(card, ['ready', 'error'], 120000)
+    log('без кук:', st, '|', st === 'error' ? await card.locator('.errline .t').innerText() : 'варианты есть — видео не 18+')
+    await page.locator('select.cookies').selectOption(browser)
+    await page.waitForTimeout(500)
+    log('подсказка у кук:', (await page.locator('.cookie-hint').innerText().catch(() => '—')).replace(/\n/g, ' '))
+    if (st === 'error') await card.locator('.errline button', { hasText: 'Повторить' }).click()
+    else await card.locator('button', { hasText: 'Обновить сведения' }).click()
+    await page.waitForTimeout(1500)
+    const st2 = await waitState(card, ['ready', 'error'], 120000)
+    const id = await card.getAttribute('data-id')
+    log(`с куками ${browser}:`, st2, '|', st2 === 'error' ? await card.locator('.errline .t').innerText() : (await card.locator('.opt').allInnerTexts()).length + ' вариантов')
+    log('лог:\n' + (await dumpLog(id)).split('\n').filter((l) => /ERROR|WARNING|cookie|Extracting/i.test(l)).slice(-8).join('\n'))
+    await shot('age')
+    if (st2 === 'ready') {
+      await card.locator('.ogroup').first().locator('.opt').last().click()
+      await card.locator('button.dl').last().click()
+      const st3 = await waitState(card, ['done', 'error'])
+      log('скачивание:', st3, st3 === 'done' ? probe((await page.evaluate((id) => window.api.call('reveal', id), id)).revealed) : await card.innerText())
+    }
+  }
 } finally {
   await app.close()
 }
